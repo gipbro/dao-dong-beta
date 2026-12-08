@@ -25,7 +25,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "DaoDong"
+          rootProject.name = "Hc12glass"
           include(":app")
           EOF_SETTINGS
 
@@ -54,11 +54,11 @@ jobs:
               compileSdk = 34
 
               defaultConfig {
-                  applicationId = "com.example.dynamicisland"
+                  applicationId = "com.hc12.glass"
                   minSdk = 30
                   targetSdk = 34
-                  versionCode = 2
-                  versionName = "1.1"
+                  versionCode = 3
+                  versionName = "1.2"
               }
 
               compileOptions {
@@ -86,13 +86,13 @@ jobs:
               <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
 
               <application
-                  android:label="Đảo Động"
+                  android:label="Hc12glass"
                   android:icon="@android:drawable/ic_dialog_info">
 
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
-                      android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+                      android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
@@ -125,142 +125,426 @@ jobs:
           package com.example.dynamicisland
 
           import android.animation.ValueAnimator
-          import android.app.Activity
-          import android.app.Notification
-          import android.app.NotificationChannel
-          import android.app.NotificationManager
-          import android.app.Service
-          import android.content.BroadcastReceiver
-          import android.content.ComponentName
-          import android.content.Context
-          import android.content.Intent
-          import android.content.IntentFilter
-          import android.graphics.Color
-          import android.graphics.PixelFormat
-          import android.graphics.Typeface
-          import android.graphics.drawable.BitmapDrawable
-          import android.graphics.drawable.Drawable
-          import android.graphics.drawable.GradientDrawable
+          import android.app.*
+          import android.content.*
+          import android.content.res.ColorStateList
+          import android.graphics.*
+          import android.graphics.drawable.*
           import android.media.MediaMetadata
           import android.media.session.MediaController
           import android.media.session.MediaSessionManager
           import android.net.Uri
-          import android.os.BatteryManager
-          import android.os.Build
-          import android.os.Bundle
-          import android.os.Handler
-          import android.os.Looper
+          import android.os.*
           import android.provider.Settings
           import android.service.notification.NotificationListenerService
           import android.service.notification.StatusBarNotification
-          import android.view.Gravity
-          import android.view.View
-          import android.view.WindowManager
+          import android.text.TextUtils
+          import android.view.*
           import android.view.animation.OvershootInterpolator
-          import android.widget.Button
-          import android.widget.ImageView
-          import android.widget.LinearLayout
-          import android.widget.TextView
-          import android.widget.Toast
+          import android.widget.*
           import androidx.core.app.NotificationManagerCompat
           import androidx.core.content.ContextCompat
+          import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
+          import java.io.File
+          import java.io.FileOutputStream
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
 
           // =====================================================================
-          //  1. MÀN HÌNH CHÍNH (tiếng Việt): cấp quyền, bật và tắt đảo
+          //  CẤU HÌNH LƯU TRỮ
+          // =====================================================================
+          object Cfg {
+              private fun p(c: Context) = c.getSharedPreferences("hc12glass", Context.MODE_PRIVATE)
+              fun doDam(c: Context): Int = p(c).getInt("doDam", 90)
+              fun setDoDam(c: Context, v: Int) { p(c).edit().putInt("doDam", v).apply() }
+              fun lamMo(c: Context): Boolean = p(c).getBoolean("lamMo", false)
+              fun setLamMo(c: Context, v: Boolean) { p(c).edit().putBoolean("lamMo", v).apply() }
+          }
+
+          // =====================================================================
+          //  AVATAR
+          // =====================================================================
+          object Avatar {
+              private fun file(c: Context) = File(c.filesDir, "avatar.png")
+
+              fun luu(c: Context, uri: Uri): Boolean {
+                  return try {
+                      val opt = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                      c.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opt) }
+                      var sample = 1
+                      while (opt.outWidth / sample > 600 && opt.outHeight / sample > 600) sample *= 2
+                      val opt2 = BitmapFactory.Options().apply { inSampleSize = sample }
+                      val bm = c.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opt2) }
+                          ?: return false
+                      val s = minOf(bm.width, bm.height)
+                      val vuong = Bitmap.createBitmap(bm, (bm.width - s) / 2, (bm.height - s) / 2, s, s)
+                      val nho = Bitmap.createScaledBitmap(vuong, 256, 256, true)
+                      FileOutputStream(file(c)).use { nho.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                      true
+                  } catch (e: Exception) {
+                      false
+                  }
+              }
+
+              fun tai(c: Context): Bitmap? {
+                  val f = file(c)
+                  return if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+              }
+
+              fun macDinh(size: Int): Bitmap {
+                  val bm = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                  val cv = Canvas(bm)
+                  val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                  val s = size.toFloat()
+                  p.shader = LinearGradient(
+                      0f, 0f, s, s,
+                      Color.parseColor("#7C4DFF"), Color.parseColor("#00B0FF"),
+                      Shader.TileMode.CLAMP
+                  )
+                  cv.drawRect(0f, 0f, s, s, p)
+                  p.shader = null
+                  p.color = Color.WHITE
+                  p.textSize = s * 0.5f
+                  p.typeface = Typeface.DEFAULT_BOLD
+                  p.textAlign = Paint.Align.CENTER
+                  val y = s / 2f - (p.descent() + p.ascent()) / 2f
+                  cv.drawText("H", s / 2f, y, p)
+                  return bm
+              }
+
+              fun bo(c: Context, bm: Bitmap, banKinh: Float, tron: Boolean): Drawable {
+                  val d = RoundedBitmapDrawableFactory.create(c.resources, bm)
+                  if (tron) d.isCircular = true else d.cornerRadius = banKinh
+                  return d
+              }
+          }
+
+          fun tenApp(c: Context, pkg: String?): String {
+              if (pkg == null) return "Hc12glass"
+              return try {
+                  c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString()
+              } catch (e: Exception) {
+                  pkg
+              }
+          }
+
+          // Dữ liệu 1 thông báo hiển thị trên đảo
+          data class TB(
+              val tieuDe: String,
+              val noiDung: String,
+              val tenApp: String,
+              val bieuTuong: Drawable?,
+              val pkg: String?,
+              val key: String?,
+              val mo: PendingIntent?
+          )
+
+          // =====================================================================
+          //  1. MÀN HÌNH CHÍNH
           // =====================================================================
           class MainActivity : Activity() {
 
-              private lateinit var trangThai: TextView
+              private val MP = ViewGroup.LayoutParams.MATCH_PARENT
+              private val WC = ViewGroup.LayoutParams.WRAP_CONTENT
+
+              private lateinit var tvQ1: TextView
+              private lateinit var tvQ2: TextView
+              private lateinit var tvTrangThai: TextView
+              private lateinit var tvDoDam: TextView
+              private lateinit var swBat: Switch
+              private lateinit var imgAvatar: ImageView
+              private var dangCapNhat = false
 
               private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
               private fun coQuyenVeDe() = Settings.canDrawOverlays(this)
-
-              private fun coQuyenDocThongBao() =
+              private fun coQuyenDocTB() =
                   NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+
+              private fun theKinh(): LinearLayout = LinearLayout(this).apply {
+                  orientation = LinearLayout.VERTICAL
+                  background = GradientDrawable().apply {
+                      setColor(Color.argb(0x22, 255, 255, 255))
+                      cornerRadius = dp(22).toFloat()
+                      setStroke(dp(1), Color.argb(0x44, 255, 255, 255))
+                  }
+                  setPadding(dp(16), dp(14), dp(16), dp(16))
+                  layoutParams = LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(14) }
+              }
+
+              private fun chu(t: String, size: Float, mau: Int, dam: Boolean = false) = TextView(this).apply {
+                  text = t
+                  textSize = size
+                  setTextColor(mau)
+                  if (dam) setTypeface(null, Typeface.BOLD)
+              }
+
+              private fun nut(t: String, m1: String, m2: String, hd: () -> Unit) = TextView(this).apply {
+                  text = t
+                  setTextColor(Color.WHITE)
+                  textSize = 15f
+                  gravity = Gravity.CENTER
+                  setTypeface(null, Typeface.BOLD)
+                  setPadding(dp(16), dp(13), dp(16), dp(13))
+                  background = GradientDrawable(
+                      GradientDrawable.Orientation.LEFT_RIGHT,
+                      intArrayOf(Color.parseColor(m1), Color.parseColor(m2))
+                  ).apply { cornerRadius = dp(16).toFloat() }
+                  layoutParams = LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(12) }
+                  setOnClickListener { hd() }
+              }
+
+              private fun tintBat(s: Switch) {
+                  val st = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+                  s.thumbTintList = ColorStateList(st, intArrayOf(Color.WHITE, Color.parseColor("#C8C8D8")))
+                  s.trackTintList = ColorStateList(st, intArrayOf(Color.parseColor("#7C4DFF"), Color.parseColor("#55FFFFFF")))
+              }
+
+              private fun hangQuyen(tv: TextView, nutChu: String, hd: () -> Unit): LinearLayout {
+                  val h = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      layoutParams = LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(10) }
+                  }
+                  tv.layoutParams = LinearLayout.LayoutParams(0, WC, 1f)
+                  val b = TextView(this).apply {
+                      text = nutChu
+                      setTextColor(Color.WHITE)
+                      textSize = 12f
+                      setTypeface(null, Typeface.BOLD)
+                      setPadding(dp(14), dp(7), dp(14), dp(7))
+                      background = GradientDrawable().apply {
+                          setColor(Color.parseColor("#7C4DFF"))
+                          cornerRadius = dp(14).toFloat()
+                      }
+                      setOnClickListener { hd() }
+                  }
+                  h.addView(tv)
+                  h.addView(b)
+                  return h
+              }
+
+              private fun napAvatar() {
+                  val bm = Avatar.tai(this) ?: Avatar.macDinh(256)
+                  imgAvatar.setImageDrawable(Avatar.bo(this, bm, dp(22).toFloat(), false))
+              }
+
+              private fun chonAnh() {
+                  val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                      addCategory(Intent.CATEGORY_OPENABLE)
+                      type = "image/*"
+                  }
+                  startActivityForResult(i, 100)
+              }
+
+              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                  super.onActivityResult(requestCode, resultCode, data)
+                  if (requestCode == 100 && resultCode == RESULT_OK) {
+                      val uri = data?.data
+                      if (uri != null) {
+                          if (Avatar.luu(this, uri)) {
+                              napAvatar()
+                              Toast.makeText(this, "Đã đổi avatar", Toast.LENGTH_SHORT).show()
+                          } else {
+                              Toast.makeText(this, "Không đọc được ảnh này", Toast.LENGTH_SHORT).show()
+                          }
+                      }
+                  }
+              }
+
+              private fun datSwitch(v: Boolean) {
+                  dangCapNhat = true
+                  swBat.isChecked = v
+                  dangCapNhat = false
+              }
+
+              private fun batTat(bat: Boolean) {
+                  if (bat) {
+                      if (!coQuyenVeDe() || !coQuyenDocTB()) {
+                          Toast.makeText(this, "Chưa đủ quyền, hãy cấp 2 quyền bên dưới trước", Toast.LENGTH_LONG).show()
+                          datSwitch(false)
+                          return
+                      }
+                      ContextCompat.startForegroundService(this, Intent(this, IslandService::class.java))
+                      tvTrangThai.text = "Đang chạy"
+                  } else {
+                      stopService(Intent(this, IslandService::class.java))
+                      tvTrangThai.text = "Đang tắt"
+                  }
+              }
+
+              private fun capNhatNhanDoDam(p: Int) {
+                  tvDoDam.text = "Độ đậm của kính: $p%  (kéo sang trái để trong hơn)"
+              }
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
+                  window.statusBarColor = Color.parseColor("#0F1226")
+                  window.navigationBarColor = Color.parseColor("#0B3A5B")
 
-                  // Quyền hiện thông báo của chính app (Android 13 trở lên)
                   if (Build.VERSION.SDK_INT >= 33) {
                       requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
                   }
 
+                  val xam = Color.parseColor("#B8BCD8")
+
                   val khung = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
-                      setPadding(dp(24), dp(40), dp(24), dp(24))
-                      fitsSystemWindows = true
+                      setPadding(dp(18), dp(24), dp(18), dp(30))
                   }
 
-                  val tieuDe = TextView(this).apply {
-                      text = "Đảo Động"
-                      textSize = 26f
-                      setTypeface(null, Typeface.BOLD)
-                      setTextColor(Color.BLACK)
+                  // ----- Đầu trang: avatar + tên -----
+                  val dauTrang = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
                   }
-                  val moTa = TextView(this).apply {
-                      text = "Hiển thị pin, nhạc và tin nhắn trên đảo nổi ở đầu màn hình."
-                      textSize = 14f
-                      setTextColor(Color.DKGRAY)
-                      setPadding(0, dp(6), 0, dp(20))
+                  imgAvatar = ImageView(this).apply {
+                      layoutParams = LinearLayout.LayoutParams(dp(72), dp(72))
+                      scaleType = ImageView.ScaleType.CENTER_CROP
+                      setOnClickListener { chonAnh() }
                   }
-                  trangThai = TextView(this).apply {
-                      textSize = 15f
-                      setTextColor(Color.BLACK)
-                      setPadding(0, 0, 0, dp(20))
+                  napAvatar()
+                  val cotTen = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(16), 0, 0, 0)
                   }
+                  cotTen.addView(chu("Hc12glass", 26f, Color.WHITE, true))
+                  cotTen.addView(chu("Đảo động kính trong suốt", 13f, xam))
+                  cotTen.addView(chu("Chạm vào avatar để đổi ảnh", 11f, Color.parseColor("#8A8FB0")))
+                  dauTrang.addView(imgAvatar)
+                  dauTrang.addView(cotTen)
+                  khung.addView(dauTrang)
 
-                  fun nut(chu: String, hanhDong: () -> Unit) = Button(this).apply {
-                      text = chu
-                      isAllCaps = false
-                      setOnClickListener { hanhDong() }
+                  // ----- Thẻ bật/tắt -----
+                  val c1 = theKinh()
+                  val hang1 = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
                   }
+                  val cot1 = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      layoutParams = LinearLayout.LayoutParams(0, WC, 1f)
+                  }
+                  cot1.addView(chu("Bật đảo động", 18f, Color.WHITE, true))
+                  tvTrangThai = chu("Đang tắt", 12f, xam)
+                  cot1.addView(tvTrangThai)
+                  swBat = Switch(this)
+                  tintBat(swBat)
+                  swBat.setOnCheckedChangeListener { _, bat -> if (!dangCapNhat) batTat(bat) }
+                  hang1.addView(cot1)
+                  hang1.addView(swBat)
+                  c1.addView(hang1)
+                  khung.addView(c1)
 
-                  khung.addView(tieuDe)
-                  khung.addView(moTa)
-                  khung.addView(trangThai)
-
-                  khung.addView(nut("1. Cấp quyền hiển thị trên ứng dụng khác") {
+                  // ----- Thẻ quyền -----
+                  val c2 = theKinh()
+                  c2.addView(chu("Quyền cần thiết", 15f, Color.WHITE, true))
+                  tvQ1 = chu("", 13f, Color.WHITE)
+                  tvQ2 = chu("", 13f, Color.WHITE)
+                  c2.addView(hangQuyen(tvQ1, "Cấp") {
                       startActivity(
-                          Intent(
-                              Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                              Uri.parse("package:$packageName")
-                          )
+                          Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
                       )
                   })
-
-                  khung.addView(nut("2. Cấp quyền đọc thông báo") {
+                  c2.addView(hangQuyen(tvQ2, "Cấp") {
                       startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                   })
+                  khung.addView(c2)
 
-                  khung.addView(nut("3. Bật đảo động") {
-                      if (!coQuyenVeDe() || !coQuyenDocThongBao()) {
-                          Toast.makeText(this, "Chưa đủ quyền, hãy cấp quyền ở bước 1 và 2 trước", Toast.LENGTH_LONG).show()
-                      } else {
-                          ContextCompat.startForegroundService(this, Intent(this, IslandService::class.java))
-                          Toast.makeText(this, "Đã bật đảo động", Toast.LENGTH_SHORT).show()
+                  // ----- Thẻ tuỳ chỉnh kính -----
+                  val c3 = theKinh()
+                  c3.addView(chu("Tuỳ chỉnh kính", 15f, Color.WHITE, true))
+                  tvDoDam = chu("", 12f, xam)
+                  tvDoDam.setPadding(0, dp(10), 0, 0)
+                  c3.addView(tvDoDam)
+
+                  val ban = this
+                  val seek = SeekBar(this).apply {
+                      max = 100
+                      progress = (Cfg.doDam(ban) - 10) / 2
+                      progressTintList = ColorStateList.valueOf(Color.parseColor("#7C4DFF"))
+                      thumbTintList = ColorStateList.valueOf(Color.WHITE)
+                      layoutParams = LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(4) }
+                  }
+                  capNhatNhanDoDam(seek.progress)
+                  seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                      override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                          Cfg.setDoDam(ban, 10 + p * 2)
+                          capNhatNhanDoDam(p)
+                          IslandService.instance?.apDung()
+                      }
+
+                      override fun onStartTrackingTouch(s: SeekBar?) {}
+
+                      override fun onStopTrackingTouch(s: SeekBar?) {
+                          IslandService.instance?.thu()
                       }
                   })
+                  c3.addView(seek)
 
-                  khung.addView(nut("Tắt đảo động") {
-                      stopService(Intent(this, IslandService::class.java))
-                      Toast.makeText(this, "Đã tắt đảo động", Toast.LENGTH_SHORT).show()
+                  val hangMo = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      layoutParams = LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(12) }
+                  }
+                  val cotMo = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      layoutParams = LinearLayout.LayoutParams(0, WC, 1f)
+                  }
+                  cotMo.addView(chu("Làm mờ nền phía sau", 14f, Color.WHITE))
+                  cotMo.addView(chu("Android 12 trở lên, tuỳ máy mới chạy", 11f, xam))
+                  val swMo = Switch(this)
+                  tintBat(swMo)
+                  swMo.isChecked = Cfg.lamMo(this)
+                  swMo.setOnCheckedChangeListener { _, v ->
+                      Cfg.setLamMo(ban, v)
+                      IslandService.instance?.apDung()
+                  }
+                  hangMo.addView(cotMo)
+                  hangMo.addView(swMo)
+                  c3.addView(hangMo)
+
+                  c3.addView(nut("Thử thông báo", "#7C4DFF", "#00B0FF") {
+                      val s = IslandService.instance
+                      if (s == null) {
+                          Toast.makeText(this, "Hãy bật đảo động trước", Toast.LENGTH_SHORT).show()
+                      } else {
+                          s.thu()
+                      }
                   })
+                  c3.addView(nut("Đổi avatar", "#3A3F6B", "#5B3F8F") { chonAnh() })
+                  khung.addView(c3)
 
-                  setContentView(khung)
+                  val ghiChu = chu(
+                      "Mẹo: giữ banner trên đảo để mở menu Trả lời, Thích, Tắt thông báo, Đóng.",
+                      12f, Color.parseColor("#8A8FB0")
+                  )
+                  ghiChu.setPadding(dp(4), dp(16), dp(4), 0)
+                  khung.addView(ghiChu)
+
+                  val cuon = ScrollView(this).apply {
+                      background = GradientDrawable(
+                          GradientDrawable.Orientation.TL_BR,
+                          intArrayOf(Color.parseColor("#0F1226"), Color.parseColor("#2A1B4D"), Color.parseColor("#0B3A5B"))
+                      )
+                      isFillViewport = true
+                  }
+                  cuon.addView(khung)
+                  setContentView(cuon)
               }
 
               override fun onResume() {
                   super.onResume()
-                  val a = if (coQuyenVeDe()) "✅ Đã cấp" else "❌ Chưa cấp"
-                  val b = if (coQuyenDocThongBao()) "✅ Đã cấp" else "❌ Chưa cấp"
-                  trangThai.text = "Quyền hiển thị trên ứng dụng khác: $a\nQuyền đọc thông báo: $b"
+                  tvQ1.text = (if (coQuyenVeDe()) "✅" else "❌") + "  Hiển thị trên ứng dụng khác"
+                  tvQ2.text = (if (coQuyenDocTB()) "✅" else "❌") + "  Đọc thông báo"
+                  val chay = IslandService.instance != null
+                  datSwitch(chay)
+                  tvTrangThai.text = if (chay) "Đang chạy" else "Đang tắt"
               }
           }
 
           // =====================================================================
-          //  2. SERVICE CHÍNH: VẼ ĐẢO + PIN + NHẠC
+          //  2. SERVICE CHÍNH: VẼ ĐẢO KÍNH + PIN + NHẠC
           // =====================================================================
           class IslandService : Service() {
 
@@ -270,35 +554,45 @@ jobs:
 
               private lateinit var wm: WindowManager
               private lateinit var root: LinearLayout
-              private lateinit var icon: ImageView
-              private lateinit var textCol: LinearLayout
-              private lateinit var title: TextView
-              private lateinit var sub: TextView
+              private lateinit var hang: LinearLayout
+              private lateinit var anh: ImageView
+              private lateinit var dongApp: TextView
+              private lateinit var tieuDe: TextView
+              private lateinit var noiDung: TextView
+              private lateinit var menu: LinearLayout
+              private lateinit var tim: TextView
               private lateinit var lp: WindowManager.LayoutParams
+              private lateinit var nen: GradientDrawable
+              private lateinit var bong: GradientDrawable
 
               private val handler = Handler(Looper.getMainLooper())
-              private var lastPkg: String? = null
               private var animator: ValueAnimator? = null
               private val daDangKy = HashSet<String>()
               private var boNhanPin: BroadcastReceiver? = null
 
+              private var hienTB: TB? = null
+              private var dangMo = false
+              private var menuMo = false
+              private var daThich = false
+
               private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-              // ====== CẤU HÌNH NHANH (chỉnh ở đây) ======
-              private val doTrongSuot = 0x66   // 0x00 = trong suốt hoàn toàn, 0xFF = đen đặc
-              private val viTriY = 8           // khoảng cách từ mép trên màn hình (dp), chỉnh cho khớp camera
-              private val rongThuGon = 110     // chiều rộng khi thu gọn (dp)
-              private val caoThuGon = 30       // chiều cao khi thu gọn (dp)
-              private val rongMoRong = 340     // chiều rộng khi mở rộng (dp)
-              private val caoMoRong = 64       // chiều cao khi mở rộng (dp)
-              private val thoiGianHien = 4000L // thời gian hiện thông báo (ms)
+              // ====== CẤU HÌNH NHANH ======
+              private val viTriY = 8            // cách mép trên màn hình (dp), chỉnh cho khớp camera
+              private val rongThuGon = 76       // chiều rộng khi thu gọn (dp)
+              private val caoThuGon = 22        // chiều cao khi thu gọn (dp)
+              private val caoMoRong = 62        // chiều cao banner khi có thông báo (dp)
+              private val caoMenu = 232         // chiều cao khi mở menu (dp)
+              private val rongToiDa = 330       // chiều rộng tối đa khi mở (dp)
+              private val thoiGianHien = 4000L  // thời gian hiện thông báo (ms)
 
-              private val thuGon = Runnable {
-                  chayHieuUng(dp(rongThuGon), dp(caoThuGon))
-                  hienChu(false)
-              }
+              private fun rongMoRong() = minOf(resources.displayMetrics.widthPixels - dp(24), dp(rongToiDa))
+
+              private val thuGon = Runnable { dongLai() }
 
               override fun onBind(intent: Intent?) = null
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
               override fun onCreate() {
                   super.onCreate()
@@ -306,39 +600,96 @@ jobs:
                   startForeground(1, taoThongBaoChay())
                   wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
-                  // ---------- Giao diện ----------
+                  // ---------- Nền kính ----------
+                  nen = GradientDrawable().apply {
+                      setColor(Color.argb(Cfg.doDam(this@IslandService), 0, 0, 0))
+                  }
+                  bong = GradientDrawable(
+                      GradientDrawable.Orientation.TOP_BOTTOM,
+                      intArrayOf(
+                          Color.argb(0x70, 255, 255, 255),
+                          Color.argb(0x14, 255, 255, 255),
+                          Color.argb(0x00, 255, 255, 255)
+                      )
+                  ).apply { setStroke(dp(1), Color.argb(0x70, 255, 255, 255)) }
+                  bong.setAlpha(140)
+
                   root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      background = LayerDrawable(arrayOf<Drawable>(nen, bong))
+                  }
+
+                  // ---------- Hàng banner ----------
+                  hang = LinearLayout(this).apply {
                       orientation = LinearLayout.HORIZONTAL
                       gravity = Gravity.CENTER_VERTICAL
-                      setPadding(dp(10), 0, dp(14), 0)
-                      background = GradientDrawable().apply {
-                          setColor(Color.argb(doTrongSuot, 0, 0, 0))
-                          cornerRadius = dp(40).toFloat()
-                          setStroke(1, Color.argb(40, 255, 255, 255))
-                      }
+                      setPadding(dp(12), 0, dp(14), 0)
+                      layoutParams = LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, dp(caoMoRong)
+                      )
                   }
-                  icon = ImageView(this).apply {
-                      layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+                  anh = ImageView(this).apply {
+                      scaleType = ImageView.ScaleType.CENTER_CROP
+                      layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) }
                   }
-                  textCol = LinearLayout(this).apply {
+                  val cot = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
-                      setPadding(dp(10), 0, 0, 0)
+                      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                   }
-                  title = TextView(this).apply {
+                  dongApp = TextView(this).apply {
+                      setTextColor(Color.argb(0xCC, 235, 235, 245))
+                      textSize = 10f
+                      maxLines = 1
+                      ellipsize = TextUtils.TruncateAt.END
+                      setShadowLayer(3f, 0f, 1f, Color.argb(0x99, 0, 0, 0))
+                  }
+                  tieuDe = TextView(this).apply {
                       setTextColor(Color.WHITE)
                       textSize = 13f
                       maxLines = 1
+                      ellipsize = TextUtils.TruncateAt.END
                       setTypeface(null, Typeface.BOLD)
+                      setShadowLayer(3f, 0f, 1f, Color.argb(0x99, 0, 0, 0))
                   }
-                  sub = TextView(this).apply {
-                      setTextColor(Color.LTGRAY)
-                      textSize = 11f
+                  noiDung = TextView(this).apply {
+                      setTextColor(Color.argb(0xEE, 255, 255, 255))
+                      textSize = 12f
                       maxLines = 1
+                      ellipsize = TextUtils.TruncateAt.END
+                      setShadowLayer(3f, 0f, 1f, Color.argb(0x99, 0, 0, 0))
                   }
-                  textCol.addView(title)
-                  textCol.addView(sub)
-                  root.addView(icon)
-                  root.addView(textCol)
+                  cot.addView(dongApp)
+                  cot.addView(tieuDe)
+                  cot.addView(noiDung)
+                  hang.addView(anh)
+                  hang.addView(cot)
+
+                  // ---------- Menu giữ banner ----------
+                  menu = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      layoutParams = LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                      )
+                  }
+                  val kenh = View(this).apply {
+                      setBackgroundColor(Color.argb(0x40, 255, 255, 255))
+                      layoutParams = LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, dp(1)
+                      ).apply { marginStart = dp(14); marginEnd = dp(14) }
+                  }
+                  menu.addView(kenh)
+                  menu.addView(hangMenu("↩", "Trả lời") { moThongBao(); dongLai() })
+                  val hangThich = hangMenu("♡", "Thích") { bamThich() }
+                  tim = hangThich.getChildAt(1) as TextView
+                  menu.addView(hangThich)
+                  menu.addView(hangMenu("🔕", "Tắt thông báo") {
+                      NotifListener.instance?.huy(hienTB?.key)
+                      dongLai()
+                  })
+                  menu.addView(hangMenu("✕", "Đóng") { dongLai() })
+
+                  root.addView(hang)
+                  root.addView(menu)
                   hienChu(false)
 
                   lp = WindowManager.LayoutParams(
@@ -352,43 +703,171 @@ jobs:
                   ).apply {
                       gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                       y = dp(viTriY)
-                      // Làm mờ nền phía sau (Android 12 trở lên, tuỳ máy có hỗ trợ hay không)
-                      if (Build.VERSION.SDK_INT >= 31) {
-                          flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                          blurBehindRadius = 40
+                  }
+                  datBoGoc(dp(caoThuGon))
+                  wm.addView(root, lp)
+                  apDungNgay()
+
+                  // Bấm = mở app, giữ = mở menu
+                  root.setOnClickListener {
+                      if (dangMo && !menuMo) {
+                          moThongBao()
+                          dongLai()
                       }
                   }
-                  wm.addView(root, lp)
-
-                  // Bấm vào đảo thì mở app vừa báo
-                  root.setOnClickListener {
-                      val pkg = lastPkg ?: return@setOnClickListener
-                      val i = packageManager.getLaunchIntentForPackage(pkg) ?: return@setOnClickListener
-                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                      startActivity(i)
+                  root.setOnLongClickListener {
+                      if (dangMo) {
+                          moMenu()
+                          true
+                      } else {
+                          false
+                      }
                   }
 
                   dangKyPin()
                   dangKyNhac()
               }
 
-              // ---------- Hiển thị nội dung lên đảo ----------
-              fun hien(tieuDe: String, noiDung: String, bieuTuong: Drawable?, pkg: String? = null, thoiGian: Long = thoiGianHien) {
+              // ---------- Các hàng trong menu ----------
+              private fun hangMenu(bieuTuong: String, ten: String, hd: () -> Unit): LinearLayout {
+                  val h = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(dp(20), 0, dp(20), 0)
+                      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42))
+                      setOnClickListener { hd() }
+                  }
+                  h.addView(TextView(this).apply {
+                      text = ten
+                      setTextColor(Color.WHITE)
+                      textSize = 14f
+                      setShadowLayer(3f, 0f, 1f, Color.argb(0x99, 0, 0, 0))
+                      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                  })
+                  h.addView(TextView(this).apply {
+                      text = bieuTuong
+                      setTextColor(Color.WHITE)
+                      textSize = 17f
+                  })
+                  return h
+              }
+
+              private fun bamThich() {
+                  daThich = !daThich
+                  tim.text = if (daThich) "♥" else "♡"
+                  tim.setTextColor(if (daThich) Color.parseColor("#FF4D6D") else Color.WHITE)
+              }
+
+              // ---------- Áp dụng cài đặt kính ----------
+              fun apDung() {
+                  handler.post { apDungNgay() }
+              }
+
+              private fun apDungNgay() {
+                  nen.setColor(Color.argb(Cfg.doDam(this), 0, 0, 0))
+                  if (Build.VERSION.SDK_INT >= 31) {
+                      if (Cfg.lamMo(this)) {
+                          lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                          lp.blurBehindRadius = 60
+                      } else {
+                          lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                          lp.blurBehindRadius = 0
+                      }
+                  }
+                  runCatching { wm.updateViewLayout(root, lp) }
+                  root.invalidate()
+              }
+
+              // ---------- Hiển thị 1 thông báo ----------
+              fun hien(tb: TB, thoiGian: Long = thoiGianHien) {
                   handler.post {
-                      lastPkg = pkg
-                      title.text = tieuDe
-                      sub.text = noiDung
-                      icon.setImageDrawable(bieuTuong)
+                      hienTB = tb
+                      dangMo = true
+                      menuMo = false
+                      daThich = false
+                      tim.text = "♡"
+                      tim.setTextColor(Color.WHITE)
+
+                      val gio = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                      dongApp.text = tb.tenApp + " · " + gio
+                      tieuDe.text = tb.tieuDe
+                      noiDung.text = tb.noiDung
+
+                      val av = Avatar.tai(this)
+                      if (av != null) {
+                          anh.setImageDrawable(Avatar.bo(this, av, dp(10).toFloat(), false))
+                          anh.visibility = View.VISIBLE
+                      } else if (tb.bieuTuong != null) {
+                          anh.setImageDrawable(tb.bieuTuong)
+                          anh.visibility = View.VISIBLE
+                      } else {
+                          anh.setImageDrawable(Avatar.bo(this, Avatar.macDinh(128), dp(10).toFloat(), false))
+                          anh.visibility = View.VISIBLE
+                      }
+
+                      apDungNgay()
                       hienChu(true)
-                      chayHieuUng(dp(rongMoRong), dp(caoMoRong))
+                      chayHieuUng(rongMoRong(), dp(caoMoRong))
+                      loeSang()
                       handler.removeCallbacks(thuGon)
                       if (thoiGian > 0) handler.postDelayed(thuGon, thoiGian)
                   }
               }
 
+              fun thu() {
+                  hien(
+                      TB(
+                          "Hc12glass",
+                          "Giữ banner để mở menu Trả lời, Thích, Tắt thông báo, Đóng",
+                          "Hc12glass", null, null, null, null
+                      ),
+                      6000L
+                  )
+              }
+
+              private fun moMenu() {
+                  if (hienTB == null) return
+                  menuMo = true
+                  menu.visibility = View.VISIBLE
+                  chayHieuUng(rongMoRong(), dp(caoMenu))
+                  handler.removeCallbacks(thuGon)
+                  handler.postDelayed(thuGon, 8000L)
+              }
+
+              private fun dongLai() {
+                  dangMo = false
+                  menuMo = false
+                  handler.removeCallbacks(thuGon)
+                  chayHieuUng(dp(rongThuGon), dp(caoThuGon))
+                  hienChu(false)
+              }
+
+              private fun moThongBao() {
+                  val tb = hienTB ?: return
+                  val mo = tb.mo
+                  try {
+                      if (mo != null) mo.send() else moApp(tb.pkg)
+                  } catch (e: Exception) {
+                      moApp(tb.pkg)
+                  }
+              }
+
+              private fun moApp(pkg: String?) {
+                  if (pkg == null) return
+                  val i = packageManager.getLaunchIntentForPackage(pkg) ?: return
+                  i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  runCatching { startActivity(i) }
+              }
+
               private fun hienChu(hien: Boolean) {
-                  textCol.visibility = if (hien) View.VISIBLE else View.GONE
-                  icon.visibility = if (hien) View.VISIBLE else View.GONE
+                  hang.visibility = if (hien) View.VISIBLE else View.GONE
+                  menu.visibility = if (hien && menuMo) View.VISIBLE else View.GONE
+              }
+
+              private fun datBoGoc(cao: Int) {
+                  val r = minOf(cao / 2f, dp(26).toFloat())
+                  nen.cornerRadius = r
+                  bong.cornerRadius = r
               }
 
               private fun chayHieuUng(rongMoi: Int, caoMoi: Int) {
@@ -396,14 +875,24 @@ jobs:
                   val w0 = lp.width
                   val h0 = lp.height
                   animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                      duration = 350
-                      interpolator = OvershootInterpolator(0.8f)
+                      duration = 320
+                      interpolator = OvershootInterpolator(0.6f)
                       addUpdateListener {
                           val t = it.animatedValue as Float
                           lp.width = (w0 + (rongMoi - w0) * t).toInt()
                           lp.height = (h0 + (caoMoi - h0) * t).toInt()
+                          datBoGoc(lp.height)
                           runCatching { wm.updateViewLayout(root, lp) }
                       }
+                      start()
+                  }
+              }
+
+              // Hiệu ứng lấp lánh: vệt sáng bừng lên rồi dịu lại
+              private fun loeSang() {
+                  ValueAnimator.ofInt(255, 140).apply {
+                      duration = 900
+                      addUpdateListener { bong.setAlpha(it.animatedValue as Int) }
                       start()
                   }
               }
@@ -415,7 +904,7 @@ jobs:
                       addAction(Intent.ACTION_POWER_DISCONNECTED)
                       addAction(Intent.ACTION_BATTERY_LOW)
                   }
-                  boNhanPin = object : BroadcastReceiver() {
+                  val r = object : BroadcastReceiver() {
                       override fun onReceive(c: Context, i: Intent) {
                           val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
                           val phanTram = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -424,10 +913,17 @@ jobs:
                               Intent.ACTION_POWER_DISCONNECTED -> "Đã rút sạc"
                               else -> "🪫 Pin yếu"
                           }
-                          hien(msg, "Pin còn $phanTram%", getDrawable(android.R.drawable.ic_lock_idle_charging))
+                          hien(
+                              TB(
+                                  msg, "Pin còn $phanTram%", "Pin",
+                                  getDrawable(android.R.drawable.ic_lock_idle_charging),
+                                  null, null, null
+                              )
+                          )
                       }
                   }
-                  ContextCompat.registerReceiver(this, boNhanPin, boLoc, ContextCompat.RECEIVER_NOT_EXPORTED)
+                  boNhanPin = r
+                  ContextCompat.registerReceiver(this, r, boLoc, ContextCompat.RECEIVER_NOT_EXPORTED)
               }
 
               // ---------- NHẠC ----------
@@ -441,13 +937,16 @@ jobs:
                               mc.registerCallback(object : MediaController.Callback() {
                                   override fun onMetadataChanged(m: MediaMetadata?) {
                                       m ?: return
-                                      val anh = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                                      val bia = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                                       hien(
-                                          m.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Đang phát nhạc",
-                                          m.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "",
-                                          anh?.let { BitmapDrawable(resources, it) },
-                                          mc.packageName,
-                                          5000
+                                          TB(
+                                              m.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Đang phát nhạc",
+                                              m.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "",
+                                              tenApp(this@IslandService, mc.packageName),
+                                              bia?.let { BitmapDrawable(resources, it) },
+                                              mc.packageName, null, null
+                                          ),
+                                          5000L
                                       )
                                   }
                               })
@@ -463,18 +962,19 @@ jobs:
               }
 
               private fun taoThongBaoChay(): Notification {
-                  val id = "dao_dong"
+                  val id = "hc12glass"
                   getSystemService(NotificationManager::class.java).createNotificationChannel(
-                      NotificationChannel(id, "Đảo động", NotificationManager.IMPORTANCE_MIN)
+                      NotificationChannel(id, "Hc12glass", NotificationManager.IMPORTANCE_MIN)
                   )
                   return Notification.Builder(this, id)
                       .setSmallIcon(android.R.drawable.ic_dialog_info)
-                      .setContentTitle("Đảo động đang chạy")
+                      .setContentTitle("Hc12glass đang chạy")
                       .build()
               }
 
               override fun onDestroy() {
                   animator?.cancel()
+                  handler.removeCallbacksAndMessages(null)
                   boNhanPin?.let { runCatching { unregisterReceiver(it) } }
                   runCatching { wm.removeView(root) }
                   instance = null
@@ -486,12 +986,30 @@ jobs:
           //  3. ĐỌC THÔNG BÁO (TIN NHẮN)
           // =====================================================================
           class NotifListener : NotificationListenerService() {
+
+              companion object {
+                  var instance: NotifListener? = null
+              }
+
+              override fun onListenerConnected() {
+                  instance = this
+              }
+
+              override fun onListenerDisconnected() {
+                  instance = null
+              }
+
+              fun huy(key: String?) {
+                  if (key != null) runCatching { cancelNotification(key) }
+              }
+
               override fun onNotificationPosted(sbn: StatusBarNotification) {
                   if (sbn.packageName == packageName) return
                   val n = sbn.notification
 
-                  // Bỏ qua thông báo tóm tắt nhóm và thông báo nhạc (nhạc xử lý ở IslandService)
+                  // Bỏ qua thông báo tóm tắt nhóm, thông báo chạy nền và thông báo nhạc
                   if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+                  if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
                   if (n.category == Notification.CATEGORY_TRANSPORT) return
 
                   val e = n.extras
@@ -503,7 +1021,12 @@ jobs:
                       null
                   }
 
-                  IslandService.instance?.hien(tieuDe, noiDung, bieuTuong, sbn.packageName)
+                  IslandService.instance?.hien(
+                      TB(
+                          tieuDe, noiDung, tenApp(this, sbn.packageName),
+                          bieuTuong, sbn.packageName, sbn.key, n.contentIntent
+                      )
+                  )
               }
           }
           EOF_KOTLIN
@@ -513,7 +1036,6 @@ jobs:
           distribution: temurin
           java-version: 17
 
-    
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
@@ -523,5 +1045,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DaoDong-APK
+          name: Hc12glass-APK
           path: app/build/outputs/apk/debug/app-debug.apk
