@@ -10,6 +10,7 @@ jobs:
         run: |
           mkdir -p app/src/main/java/com/example/dynamicisland
           mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/xml
 
           cat > settings.gradle.kts << 'EOF_SETTINGS'
           pluginManagement {
@@ -58,8 +59,8 @@ jobs:
                   applicationId = "com.hc12.glass"
                   minSdk = 30
                   targetSdk = 34
-                  versionCode = 5
-                  versionName = "1.4"
+                  versionCode = 6
+                  versionName = "1.5"
               }
 
               compileOptions {
@@ -93,6 +94,24 @@ jobs:
               </style>
           </resources>
           EOF_STYLES
+
+          cat > app/src/main/res/values/strings.xml << 'EOF_STRINGS'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="mo_ta_truy_cap">Hc12glass dùng quyền này chỉ để biết bạn vừa thoát ứng dụng nào, nhằm hút ứng dụng nhạc đang phát vào đảo động. Không đọc nội dung màn hình.</string>
+          </resources>
+          EOF_STRINGS
+
+          cat > app/src/main/res/xml/accessibility_config.xml << 'EOF_ACC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagDefault"
+              android:canRetrieveWindowContent="false"
+              android:notificationTimeout="100"
+              android:description="@string/mo_ta_truy_cap"/>
+          EOF_ACC
 
           cat > app/src/main/AndroidManifest.xml << 'EOF_MANIFEST'
           <?xml version="1.0" encoding="utf-8"?>
@@ -136,6 +155,19 @@ jobs:
                       </intent-filter>
                   </service>
 
+                  <service
+                      android:name=".AppWatcher"
+                      android:exported="true"
+                      android:label="Hc12glass"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService"/>
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/accessibility_config"/>
+                  </service>
+
               </application>
           </manifest>
           EOF_MANIFEST
@@ -143,6 +175,9 @@ jobs:
           cat > app/src/main/java/com/example/dynamicisland/DynamicIsland.kt << 'EOF_KOTLIN'
           package com.example.dynamicisland
 
+          import android.accessibilityservice.AccessibilityService
+          import android.animation.Animator
+          import android.animation.AnimatorListenerAdapter
           import android.animation.ValueAnimator
           import android.app.*
           import android.content.*
@@ -160,6 +195,8 @@ jobs:
           import android.service.notification.StatusBarNotification
           import android.text.TextUtils
           import android.view.*
+          import android.view.accessibility.AccessibilityEvent
+          import android.view.animation.AccelerateInterpolator
           import android.view.animation.Interpolator
           import android.widget.*
           import androidx.core.app.NotificationManagerCompat
@@ -186,6 +223,8 @@ jobs:
               fun setKichThuoc(c: Context, v: Int) { p(c).edit().putInt("kichThuoc", v).apply() }
               fun viTri(c: Context): Int = p(c).getInt("viTri", 8)
               fun setViTri(c: Context, v: Int) { p(c).edit().putInt("viTri", v).apply() }
+              fun hut(c: Context): Boolean = p(c).getBoolean("hut", true)
+              fun setHut(c: Context, v: Boolean) { p(c).edit().putBoolean("hut", v).apply() }
           }
 
           // =====================================================================
@@ -391,7 +430,9 @@ jobs:
 
               private lateinit var tvQ1: TextView
               private lateinit var tvQ2: TextView
+              private lateinit var tvQ3: TextView
               private lateinit var tvMo: TextView
+              private lateinit var tvHut: TextView
               private lateinit var tvTrangThai: TextView
               private lateinit var swBat: Switch
               private lateinit var imgAvatar: ImageView
@@ -401,6 +442,12 @@ jobs:
               private fun coQuyenVeDe() = Settings.canDrawOverlays(this)
               private fun coQuyenDocTB() =
                   NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+
+              private fun coQuyenHoTro(): Boolean {
+                  val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+                      ?: return false
+                  return s.contains("$packageName/")
+              }
 
               private fun trangThaiMo(): String {
                   if (Build.VERSION.SDK_INT < 31) {
@@ -477,6 +524,27 @@ jobs:
                   return h
               }
 
+              private fun hangCongTac(tieuDe: String, phu: TextView, bat: Boolean, hd: (Boolean) -> Unit): LinearLayout {
+                  val h = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      layoutParams = LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(16) }
+                  }
+                  val cot = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      layoutParams = LinearLayout.LayoutParams(0, WC, 1f)
+                  }
+                  cot.addView(chu(tieuDe, 14f, Color.WHITE))
+                  cot.addView(phu)
+                  val sw = Switch(this)
+                  tintBat(sw)
+                  sw.isChecked = bat
+                  sw.setOnCheckedChangeListener { _, v -> hd(v) }
+                  h.addView(cot)
+                  h.addView(sw)
+                  return h
+              }
+
               // Thanh trượt có nhãn
               private fun thanh(
                   cha: LinearLayout,
@@ -549,7 +617,7 @@ jobs:
               private fun batTat(bat: Boolean) {
                   if (bat) {
                       if (!coQuyenVeDe() || !coQuyenDocTB()) {
-                          Toast.makeText(this, "Chưa đủ quyền, hãy cấp 2 quyền bên dưới trước", Toast.LENGTH_LONG).show()
+                          Toast.makeText(this, "Chưa đủ quyền, hãy cấp quyền hiển thị và đọc thông báo trước", Toast.LENGTH_LONG).show()
                           datSwitch(false)
                           return
                       }
@@ -625,6 +693,7 @@ jobs:
                   c2.addView(chu("Quyền cần thiết", 15f, Color.WHITE, true))
                   tvQ1 = chu("", 13f, Color.WHITE)
                   tvQ2 = chu("", 13f, Color.WHITE)
+                  tvQ3 = chu("", 13f, Color.WHITE)
                   c2.addView(hangQuyen(tvQ1, "Cấp") {
                       startActivity(
                           Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
@@ -633,6 +702,16 @@ jobs:
                   c2.addView(hangQuyen(tvQ2, "Cấp") {
                       startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                   })
+                  c2.addView(hangQuyen(tvQ3, "Cấp") {
+                      startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                  })
+                  c2.addView(
+                      chu(
+                          "Quyền thứ 3 chỉ để biết bạn vừa thoát ứng dụng nào, không đọc nội dung màn hình. " +
+                                  "Android 13 trở lên nếu không bật được: Cài đặt → Ứng dụng → Hc12glass → dấu ⋮ → Cho phép cài đặt bị hạn chế.",
+                          11f, Color.parseColor("#8A8FB0")
+                      ).apply { setPadding(0, dp(10), 0, 0) }
+                  )
                   khung.addView(c2)
 
                   // ----- Thẻ tuỳ chỉnh -----
@@ -658,28 +737,16 @@ jobs:
                       { }
                   )
 
-                  val hangMo = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
-                      layoutParams = LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(16) }
-                  }
-                  val cotMo = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      layoutParams = LinearLayout.LayoutParams(0, WC, 1f)
-                  }
-                  cotMo.addView(chu("Làm mờ nền phía sau", 14f, Color.WHITE))
                   tvMo = chu("", 11f, xam)
-                  cotMo.addView(tvMo)
-                  val swMo = Switch(this)
-                  tintBat(swMo)
-                  swMo.isChecked = Cfg.lamMo(this)
-                  swMo.setOnCheckedChangeListener { _, v ->
-                      Cfg.setLamMo(this, v)
+                  c3.addView(hangCongTac("Làm mờ nền phía sau", tvMo, Cfg.lamMo(this)) {
+                      Cfg.setLamMo(this, it)
                       IslandService.instance?.apDung()
-                  }
-                  hangMo.addView(cotMo)
-                  hangMo.addView(swMo)
-                  c3.addView(hangMo)
+                  })
+
+                  tvHut = chu("", 11f, xam)
+                  c3.addView(hangCongTac("Hút ứng dụng nhạc vào đảo", tvHut, Cfg.hut(this)) {
+                      Cfg.setHut(this, it)
+                  })
 
                   c3.addView(nut("Thử thông báo", "#7C4DFF", "#00B0FF") {
                       val s = IslandService.instance
@@ -697,11 +764,22 @@ jobs:
                           s.thuNhac()
                       }
                   })
+                  c3.addView(nut("Thử hiệu ứng hút", "#00C2A8", "#0091EA") {
+                      val s = IslandService.instance
+                      if (s == null) {
+                          Toast.makeText(this, "Hãy bật đảo động trước", Toast.LENGTH_SHORT).show()
+                      } else {
+                          // Thu nhỏ app này về màn hình chính để thấy hiệu ứng
+                          moveTaskToBack(true)
+                          Handler(Looper.getMainLooper()).postDelayed({ s.thuHut() }, 400L)
+                      }
+                  })
                   c3.addView(nut("Đổi avatar", "#3A3F6B", "#5B3F8F") { chonAnh() })
                   khung.addView(c3)
 
                   val ghiChu = chu(
-                      "Mẹo: giữ banner trên đảo để mở menu. Bấm vào đảo thu gọn để mở trình phát nhạc.",
+                      "Mẹo: giữ banner trên đảo để mở menu. Bấm vào đảo thu gọn để mở trình phát nhạc. " +
+                              "Đang phát nhạc rồi vuốt thoát ứng dụng nhạc, nó sẽ bị hút vào đảo.",
                       12f, Color.parseColor("#8A8FB0")
                   )
                   ghiChu.setPadding(dp(4), dp(16), dp(4), 0)
@@ -722,7 +800,13 @@ jobs:
                   super.onResume()
                   tvQ1.text = (if (coQuyenVeDe()) "✅" else "❌") + "  Hiển thị trên ứng dụng khác"
                   tvQ2.text = (if (coQuyenDocTB()) "✅" else "❌") + "  Đọc thông báo"
+                  tvQ3.text = (if (coQuyenHoTro()) "✅" else "❌") + "  Hỗ trợ tiếp cận (để hút ứng dụng nhạc)"
                   tvMo.text = trangThaiMo()
+                  tvHut.text = if (coQuyenHoTro()) {
+                      "✅ Đã có quyền: đang phát nhạc rồi thoát ứng dụng nhạc để thấy hiệu ứng"
+                  } else {
+                      "❌ Cần cấp quyền Hỗ trợ tiếp cận ở thẻ Quyền cần thiết"
+                  }
                   val chay = IslandService.instance != null
                   datSwitch(chay)
                   tvTrangThai.text = if (chay) "Đang chạy" else "Đang tắt"
@@ -730,7 +814,7 @@ jobs:
           }
 
           // =====================================================================
-          //  2. SERVICE CHÍNH: ĐẢO KÍNH + BANNER + NHẠC + PIN
+          //  2. SERVICE CHÍNH: ĐẢO KÍNH + BANNER + NHẠC + HÚT ỨNG DỤNG + PIN
           // =====================================================================
           class IslandService : Service() {
 
@@ -772,6 +856,11 @@ jobs:
               private var cn: ComponentName? = null
               private var mcHienTai: MediaController? = null
 
+              // Hiệu ứng hút
+              private var hutView: ImageView? = null
+              private var hutAnim: ValueAnimator? = null
+              private var lastHut = 0L
+
               private var hienTB: TB? = null
               private var cheDo = 0          // 0 = thu gọn, 1 = banner, 2 = nhạc
               private var menuMo = false
@@ -784,6 +873,7 @@ jobs:
               private val caoBanner = 64        // chiều cao banner thông báo (dp)
               private val caoNhac = 172         // chiều cao thẻ nhạc (dp)
               private val thoiGianHien = 4000L  // thời gian hiện banner (ms)
+              private val thoiGianHut = 460L    // thời gian hút (ms), càng nhỏ càng nhanh
 
               private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
               private fun rongTG() = dp(94 * Cfg.kichThuoc(this) / 100)
@@ -1137,6 +1227,7 @@ jobs:
               // ---------- Hiện banner thông báo ----------
               fun hien(tb: TB, thoiGian: Long = thoiGianHien) {
                   handler.post {
+                      huyHut()
                       hienTB = tb
                       daThich = false
                       tim.text = "♡"
@@ -1196,6 +1287,16 @@ jobs:
                   }
               }
 
+              private fun timMCGoi(pkg: String): MediaController? {
+                  val m = msm ?: return null
+                  val c = cn ?: return null
+                  return try {
+                      m.getActiveSessions(c).firstOrNull { it.packageName == pkg }
+                  } catch (e: Exception) {
+                      null
+                  }
+              }
+
               private fun napNhac(mc: MediaController?) {
                   if (mc == null) {
                       nhacTen.text = "Exit Sign"
@@ -1222,24 +1323,184 @@ jobs:
                           Toast.makeText(this, "Chưa có nhạc đang phát", Toast.LENGTH_SHORT).show()
                           return@post
                       }
-                      mcHienTai = mc
-                      menuMo = false
-                      mn.an()
-                      napNhac(mc)
-                      cheDo = 2
-                      bannerView.visibility = View.GONE
-                      nhacView.visibility = View.VISIBLE
-                      styleMo(28)
-                      chay(rongMo(), dp(caoNhac), yMo())
-                      datLaiHenGio()
-                      handler.removeCallbacks(capNhatTien)
-                      handler.post(capNhatTien)
+                      moNhacMC(mc)
                   }
+              }
+
+              private fun moNhacMC(mc: MediaController?) {
+                  mcHienTai = mc
+                  menuMo = false
+                  mn.an()
+                  napNhac(mc)
+                  cheDo = 2
+                  bannerView.visibility = View.GONE
+                  nhacView.visibility = View.VISIBLE
+                  styleMo(28)
+                  chay(rongMo(), dp(caoNhac), yMo())
+                  datLaiHenGio()
+                  handler.removeCallbacks(capNhatTien)
+                  handler.post(capNhatTien)
               }
 
               private fun datLaiHenGio() {
                   handler.removeCallbacks(thuGon)
                   handler.postDelayed(thuGon, 10000L)
+              }
+
+              // =================================================================
+              //  HIỆU ỨNG HÚT ỨNG DỤNG NHẠC VÀO ĐẢO
+              // =================================================================
+
+              // Được gọi từ AppWatcher khi bạn vừa thoát khỏi một ứng dụng
+              fun anUngDung(truoc: String) {
+                  handler.post {
+                      if (!Cfg.hut(this)) return@post
+                      if (cheDo == 2) return@post
+                      val mc = timMCGoi(truoc) ?: return@post
+                      val st = mc.playbackState?.state
+                      if (st != PlaybackState.STATE_PLAYING && st != PlaybackState.STATE_BUFFERING) return@post
+                      batDauHut(mc)
+                  }
+              }
+
+              // Nút "Thử hiệu ứng hút" trong app
+              fun thuHut() {
+                  handler.post {
+                      lastHut = 0L
+                      batDauHut(null)
+                  }
+              }
+
+              // Vẽ thẻ đại diện cho ứng dụng nhạc (ảnh bìa + tên bài)
+              private fun taoTheApp(mc: MediaController?): Bitmap {
+                  val w = 360
+                  val h = 640
+                  val bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                  val cv = Canvas(bm)
+                  val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                  p.shader = LinearGradient(
+                      0f, 0f, 0f, h.toFloat(),
+                      Color.parseColor("#2B2F55"), Color.parseColor("#0F1226"),
+                      Shader.TileMode.CLAMP
+                  )
+                  cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+                  p.shader = null
+
+                  val md = mc?.metadata
+                  val bia = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                      ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                  val nho = bia ?: Avatar.macDinh(256)
+                  val s = 220f
+                  val dst = RectF((w - s) / 2f, 130f, (w + s) / 2f, 130f + s)
+                  val path = Path()
+                  path.addRoundRect(dst, 28f, 28f, Path.Direction.CW)
+                  cv.save()
+                  cv.clipPath(path)
+                  cv.drawBitmap(nho, null, dst, p)
+                  cv.restore()
+
+                  p.color = Color.WHITE
+                  p.textAlign = Paint.Align.CENTER
+                  p.typeface = Typeface.DEFAULT_BOLD
+                  p.textSize = 26f
+                  val ten = (md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Exit Sign").take(24)
+                  cv.drawText(ten, w / 2f, 420f, p)
+                  p.typeface = Typeface.DEFAULT
+                  p.textSize = 20f
+                  p.color = Color.argb(190, 255, 255, 255)
+                  val casi = (md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "HIEUTHUHAI, marzuz").take(28)
+                  cv.drawText(casi, w / 2f, 456f, p)
+                  return bm
+              }
+
+              private fun huyHut() {
+                  hutAnim?.removeAllListeners()
+                  hutAnim?.cancel()
+                  hutAnim = null
+                  val v = hutView
+                  if (v != null) {
+                      try {
+                          wm.removeView(v)
+                      } catch (e: Exception) {
+                      }
+                  }
+                  hutView = null
+              }
+
+              private fun batDauHut(mc: MediaController?) {
+                  val now = SystemClock.elapsedRealtime()
+                  if (now - lastHut < 1500L) return
+                  lastHut = now
+
+                  huyHut()
+                  animator?.cancel()
+                  mn.an()
+                  handler.removeCallbacks(thuGon)
+
+                  val dm = resources.displayMetrics
+                  val sw = dm.widthPixels
+                  val sh = dm.heightPixels
+                  val w0 = (sw * 0.86f).toInt()
+                  val h0 = (sh * 0.74f).toInt()
+                  val y0 = (sh - h0) / 2
+                  val w1 = rongTG()
+                  val h1 = caoTG()
+                  val y1 = yTG()
+
+                  val bm = taoTheApp(mc)
+                  val rd = RoundedBitmapDrawableFactory.create(resources, bm)
+                  rd.setAntiAlias(true)
+                  rd.cornerRadius = dp(28).toFloat()
+                  val iv = ImageView(this)
+                  iv.scaleType = ImageView.ScaleType.FIT_XY
+                  iv.setImageDrawable(rd)
+
+                  val p = WindowManager.LayoutParams(
+                      w0, h0,
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                              WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                              WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                              WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  p.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                  p.y = y0
+                  try {
+                      wm.addView(iv, p)
+                  } catch (e: Exception) {
+                      moNhacMC(mc)
+                      return
+                  }
+                  hutView = iv
+
+                  val a = ValueAnimator.ofFloat(0f, 1f)
+                  a.duration = thoiGianHut
+                  a.interpolator = AccelerateInterpolator(1.7f)
+                  a.addUpdateListener {
+                      val t = it.animatedValue as Float
+                      val tw = minOf(1f, t * 1.25f)
+                      p.width = (w0 + (w1 - w0) * tw).toInt().coerceAtLeast(dp(8))
+                      p.height = (h0 + (h1 - h0) * t).toInt().coerceAtLeast(dp(8))
+                      p.y = (y0 + (y1 - y0) * t).toInt()
+                      rd.cornerRadius = minOf(
+                          dp(28) + (dp(60) - dp(28)) * t,
+                          minOf(p.width, p.height) / 2f
+                      )
+                      iv.alpha = 1f - 0.25f * t * t
+                      try {
+                          wm.updateViewLayout(iv, p)
+                      } catch (e: Exception) {
+                      }
+                  }
+                  a.addListener(object : AnimatorListenerAdapter() {
+                      override fun onAnimationEnd(animation: Animator) {
+                          huyHut()
+                          moNhacMC(mc)
+                      }
+                  })
+                  hutAnim = a
+                  a.start()
               }
 
               // ---------- Menu giữ banner ----------
@@ -1373,6 +1634,7 @@ jobs:
 
               override fun onDestroy() {
                   animator?.cancel()
+                  huyHut()
                   handler.removeCallbacksAndMessages(null)
                   boNhanPin?.let {
                       try {
@@ -1438,6 +1700,33 @@ jobs:
                       )
                   )
               }
+          }
+
+          // =====================================================================
+          //  4. THEO DÕI ỨNG DỤNG VỪA THOÁT (để hút ứng dụng nhạc vào đảo)
+          // =====================================================================
+          class AppWatcher : AccessibilityService() {
+
+              private var truoc: String? = null
+
+              override fun onAccessibilityEvent(e: AccessibilityEvent?) {
+                  e ?: return
+                  if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+                  val pkg = e.packageName?.toString() ?: return
+
+                  // Bỏ qua cửa sổ của chính app, thanh thông báo hệ thống và bàn phím
+                  if (pkg == packageName) return
+                  if (pkg == "com.android.systemui") return
+                  if (pkg.contains("inputmethod")) return
+
+                  val cu = truoc
+                  if (cu != null && cu != pkg) {
+                      IslandService.instance?.anUngDung(cu)
+                  }
+                  truoc = pkg
+              }
+
+              override fun onInterrupt() {}
           }
           EOF_KOTLIN
 
