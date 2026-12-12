@@ -3,200 +3,286 @@
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#080b12">
 <title>ZEZO OS 0.1</title>
+
 <style>
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  font-family:Arial,sans-serif;
+  background:#080b12;color:white;
+  overflow:hidden;user-select:none;
+  -webkit-tap-highlight-color:transparent;
 }
-
-body {
-  font-family: Arial, sans-serif;
-  color: white;
-  height: 100vh;
-  overflow: hidden;
+#phone{
+  width:100%;height:100dvh;min-height:500px;
+  position:relative;overflow:hidden;
   background:
-    radial-gradient(circle at 20% 20%, #294c68, transparent 40%),
-    radial-gradient(circle at 80% 80%, #45315f, transparent 40%),
-    linear-gradient(145deg, #080d16, #111827);
+    radial-gradient(ellipse at 20% 15%,#244c70 0%,transparent 45%),
+    radial-gradient(ellipse at 85% 85%,#44305f 0%,transparent 45%),
+    linear-gradient(145deg,#080b12,#121a29);
 }
-
-.status {
-  display: flex;
-  justify-content: space-between;
-  padding: 18px 25px;
-  font-size: 14px;
-  font-weight: 600;
+.status{
+  height:48px;padding:17px 25px;
+  display:flex;justify-content:space-between;
+  font-size:13px;font-weight:bold;
+  position:absolute;top:0;width:100%;z-index:10;
 }
-
-.main {
-  padding: 45px 25px;
+#home{
+  position:absolute;inset:48px 0 0;
+  padding:40px 25px 115px;
+  transition:.35s;
 }
-
-.date {
-  color: #b9c4d4;
-  font-size: 15px;
+.date{font-size:14px;color:#c3ccda}
+.clock{font-size:68px;font-weight:300;letter-spacing:-4px;margin:8px 0}
+.greeting{font-size:14px;color:#b6c4d5}
+.apps{
+  display:grid;grid-template-columns:repeat(4,1fr);
+  gap:28px 10px;margin-top:55px;
 }
-
-.clock {
-  font-size: 65px;
-  font-weight: 300;
-  margin: 8px 0;
-  letter-spacing: -3px;
+.app{text-align:center;cursor:pointer}
+.app-icon{
+  width:58px;height:58px;border-radius:19px;
+  margin:auto;display:grid;place-items:center;
+  font-size:27px;
+  background:rgba(255,255,255,.13);
+  border:1px solid rgba(255,255,255,.17);
+  backdrop-filter:blur(20px);
+  transition:transform .2s;
 }
-
-.greeting {
-  color: #b9c4d4;
-  font-size: 15px;
+.app:active .app-icon{transform:scale(.87)}
+.app p{font-size:11px;margin-top:8px}
+.dock{
+  position:absolute;bottom:27px;left:18px;right:18px;
+  height:82px;border-radius:27px;
+  display:flex;align-items:center;justify-content:space-evenly;
+  background:rgba(255,255,255,.13);
+  border:1px solid rgba(255,255,255,.18);
+  backdrop-filter:blur(25px);
 }
-
-.apps {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 28px 15px;
-  margin-top: 65px;
+.dock .app-icon{width:53px;height:53px}
+.bar{
+  position:absolute;bottom:8px;left:50%;
+  transform:translateX(-50%);
+  width:105px;height:4px;background:white;
+  border-radius:10px;z-index:30;
 }
-
-.app {
-  text-align: center;
-  cursor: pointer;
+.panel{
+  position:absolute;inset:0;z-index:20;
+  background:rgba(8,12,22,.94);
+  backdrop-filter:blur(30px);
+  padding:65px 25px 40px;
+  transform:translateY(110%);
+  transition:transform .35s cubic-bezier(.2,.8,.2,1);
 }
-
-.icon {
-  width: 58px;
-  height: 58px;
-  border-radius: 19px;
-  margin: auto;
-  display: grid;
-  place-items: center;
-  font-size: 27px;
-  background: rgba(255,255,255,.13);
-  border: 1px solid rgba(255,255,255,.16);
-  backdrop-filter: blur(20px);
-  transition: .2s;
+.panel.show{transform:translateY(0)}
+.panel h1{font-size:32px;margin-bottom:12px}
+.panel p{color:#aebbd0;margin-bottom:25px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{
+  padding:22px 15px;border-radius:20px;
+  background:rgba(255,255,255,.12);
+  border:1px solid rgba(255,255,255,.12);
+  font-size:15px;
 }
-
-.app:active .icon {
-  transform: scale(.88);
+#lock{
+  position:absolute;inset:0;z-index:25;
+  display:flex;flex-direction:column;
+  align-items:center;text-align:center;
+  padding-top:100px;
+  background:
+   radial-gradient(ellipse at 20% 20%,#294d72,transparent 50%),
+   linear-gradient(145deg,#080b12,#18172c);
+  transition:transform .5s;
 }
-
-.app p {
-  font-size: 12px;
-  margin-top: 9px;
-  color: #e5eaf2;
+#lock.hidden{transform:translateY(-110%)}
+#lock .bigclock{font-size:82px;font-weight:200}
+#lock .lockdate{margin-top:10px;color:#ccd4e2}
+#lock .unlock{
+  position:absolute;bottom:85px;
+  color:#ddd;font-size:13px;
+  animation:pulse 2s infinite;
 }
-
-.dock {
-  position: absolute;
-  bottom: 25px;
-  left: 20px;
-  right: 20px;
-  height: 85px;
-  border-radius: 28px;
-  display: flex;
-  justify-content: space-evenly;
-  align-items: center;
-  background: rgba(255,255,255,.12);
-  border: 1px solid rgba(255,255,255,.18);
-  backdrop-filter: blur(25px);
+@keyframes pulse{50%{opacity:.4}}
+#drawer{
+  position:absolute;inset:0;z-index:18;
+  padding:65px 24px 40px;
+  background:rgba(9,13,23,.97);
+  backdrop-filter:blur(30px);
+  transform:translateY(110%);
+  transition:.35s;
 }
-
-.dock .icon {
-  width: 53px;
-  height: 53px;
+#drawer.show{transform:translateY(0)}
+#drawer h2{font-size:28px;margin-bottom:25px}
+#drawer .apps{margin-top:20px}
+button{
+  color:white;background:rgba(255,255,255,.13);
+  border:1px solid rgba(255,255,255,.15);
+  border-radius:14px;padding:12px 18px;
+  font-size:14px;
 }
-
-.indicator {
-  position: absolute;
-  bottom: 9px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 110px;
-  height: 4px;
-  background: white;
-  border-radius: 10px;
+#toast{
+  position:absolute;z-index:40;bottom:110px;
+  left:50%;transform:translateX(-50%);
+  background:#303746;padding:12px 20px;
+  border-radius:15px;font-size:13px;
+  opacity:0;transition:.2s;pointer-events:none;
 }
+#toast.show{opacity:1}
 </style>
 </head>
 
 <body>
+<div id="phone">
 
-<div class="status">
-  <span id="statusTime">19:47</span>
-  <span>●●●  Wi-Fi  ▰</span>
-</div>
-
-<div class="main">
-  <div class="date" id="date">THỨ BẢY, 12 THÁNG 12</div>
-  <div class="clock" id="clock">19:47</div>
-  <div class="greeting">Welcome to ZEZO OS.</div>
-
-  <div class="apps">
-    <div class="app" onclick="openApp('Điện thoại')">
-      <div class="icon">📞</div><p>Điện thoại</p>
-    </div>
-    <div class="app" onclick="openApp('Tin nhắn')">
-      <div class="icon">💬</div><p>Tin nhắn</p>
-    </div>
-    <div class="app" onclick="openApp('Trình duyệt')">
-      <div class="icon">🌐</div><p>Trình duyệt</p>
-    </div>
-    <div class="app" onclick="openApp('Ảnh')">
-      <div class="icon">🌄</div><p>Ảnh</p>
-    </div>
-    <div class="app" onclick="openApp('Cài đặt')">
-      <div class="icon">⚙️</div><p>Cài đặt</p>
-    </div>
-    <div class="app" onclick="openApp('Máy ảnh')">
-      <div class="icon">📷</div><p>Máy ảnh</p>
-    </div>
-    <div class="app" onclick="openApp('Nhạc')">
-      <div class="icon">🎵</div><p>Nhạc</p>
-    </div>
-    <div class="app" onclick="openApp('Lịch')">
-      <div class="icon">📅</div><p>Lịch</p>
-    </div>
+  <div class="status">
+    <span id="statusTime">00:00</span>
+    <span>●●●  Wi-Fi  ▰</span>
   </div>
-</div>
 
-<div class="dock">
-  <div class="icon" onclick="openApp('Điện thoại')">📞</div>
-  <div class="icon" onclick="openApp('Tin nhắn')">💬</div>
-  <div class="icon" onclick="openApp('Trình duyệt')">🌐</div>
-  <div class="icon" onclick="openApp('Máy ảnh')">📷</div>
-</div>
+  <section id="home">
+    <div class="date" id="date"></div>
+    <div class="clock" id="clock">00:00</div>
+    <div class="greeting">Beyond the Unknown.</div>
 
-<div class="indicator"></div>
+    <div class="apps" id="homeApps"></div>
+  </section>
+
+  <div class="dock" id="dock"></div>
+
+  <section id="drawer">
+    <h2>Ứng dụng</h2>
+    <div class="apps" id="allApps"></div>
+    <button onclick="closeDrawer()">Đóng</button>
+  </section>
+
+  <section id="control" class="panel">
+    <h1>Control Center</h1>
+    <p id="controlDate"></p>
+    <div class="tiles">
+      <div class="tile" onclick="toggle(this)">✈️ Chế độ máy bay</div>
+      <div class="tile" onclick="toggle(this)">📶 Wi-Fi</div>
+      <div class="tile" onclick="toggle(this)">🔵 Bluetooth</div>
+      <div class="tile" onclick="toggle(this)">🌙 Không làm phiền</div>
+      <div class="tile" onclick="toggle(this)">🔦 Đèn pin</div>
+      <div class="tile" onclick="toggle(this)">🔋 Tiết kiệm pin</div>
+    </div>
+    <br>
+    <button onclick="closeControl()">Đóng</button>
+  </section>
+
+  <section id="lock">
+    <div class="bigclock" id="lockClock">00:00</div>
+    <div class="lockdate" id="lockDate"></div>
+    <div class="unlock">↑ Vuốt lên để mở khóa</div>
+  </section>
+
+  <div class="bar" id="bar"></div>
+  <div id="toast"></div>
+</div>
 
 <script>
-function updateClock() {
-  const now = new Date();
+const apps=[
+ ["Điện thoại","📞"],["Tin nhắn","💬"],
+ ["Trình duyệt","🌐"],["Ảnh","🌄"],
+ ["Cài đặt","⚙️"],["Máy ảnh","📷"],
+ ["Nhạc","🎵"],["Lịch","📅"],
+ ["Đồng hồ","⏰"],["Tệp","📁"],
+ ["Máy tính","🧮"],["Thời tiết","🌤️"]
+];
 
-  const time = now.toLocaleTimeString('vi-VN', {
-    hour: '2-digit',
-    minute: '2-digit'
-  });
-
-  document.getElementById('clock').textContent = time;
-  document.getElementById('statusTime').textContent = time;
-
-  document.getElementById('date').textContent =
-    now.toLocaleDateString('vi-VN', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long'
-    }).toUpperCase();
+function makeApps(container,items){
+ const el=document.getElementById(container);
+ el.innerHTML="";
+ items.forEach(([name,icon])=>{
+  const div=document.createElement("div");
+  div.className="app";
+  div.innerHTML=`<div class="app-icon">${icon}</div><p>${name}</p>`;
+  div.onclick=()=>openApp(name);
+  el.appendChild(div);
+ });
 }
+makeApps("homeApps",apps.slice(0,8));
+makeApps("allApps",apps);
+makeApps("dock",apps.slice(0,4));
 
-function openApp(name) {
-  alert(name + ' - ZEZO OS 0.1');
+function updateClock(){
+ const now=new Date();
+ const time=now.toLocaleTimeString("vi-VN",{
+  hour:"2-digit",minute:"2-digit",hour12:false
+ });
+ const date=now.toLocaleDateString("vi-VN",{
+  weekday:"long",day:"numeric",month:"long"
+ });
+ document.getElementById("clock").textContent=time;
+ document.getElementById("statusTime").textContent=time;
+ document.getElementById("lockClock").textContent=time;
+ document.getElementById("date").textContent=date;
+ document.getElementById("lockDate").textContent=date;
+ document.getElementById("controlDate").textContent=date;
 }
-
 updateClock();
-setInterval(updateClock, 1000);
-</script>
+setInterval(updateClock,1000);
 
+function openApp(name){
+ if(name==="Cài đặt"){
+  notify("ZEZO Settings · Phiên bản 0.1");
+ }else{
+  notify(name+" · Đang phát triển");
+ }
+}
+function notify(msg){
+ const t=document.getElementById("toast");
+ t.textContent=msg;
+ t.classList.add("show");
+ setTimeout(()=>t.classList.remove("show"),1800);
+}
+function toggle(el){
+ el.style.background=el.dataset.active==="yes"?"rgba(255,255,255,.12)":"#315b91";
+ el.dataset.active=el.dataset.active==="yes"?"no":"yes";
+}
+function closeDrawer(){document.getElementById("drawer").classList.remove("show")}
+function closeControl(){document.getElementById("control").classList.remove("show")}
+
+let startY=0,startX=0;
+const phone=document.getElementById("phone");
+phone.addEventListener("touchstart",e=>{
+ startY=e.touches[0].clientY;
+ startX=e.touches[0].clientX;
+},{passive:true});
+
+phone.addEventListener("touchend",e=>{
+ const endY=e.changedTouches[0].clientY;
+ const endX=e.changedTouches[0].clientX;
+ const dy=endY-startY;
+ const dx=endX-startX;
+
+ if(Math.abs(dy)<65||Math.abs(dy)<Math.abs(dx))return;
+
+ if(!document.getElementById("lock").classList.contains("hidden")){
+  if(dy<0)document.getElementById("lock").classList.add("hidden");
+  return;
+ }
+
+ if(dy<0){
+  document.getElementById("drawer").classList.add("show");
+ }else if(startY<65){
+  document.getElementById("control").classList.add("show");
+ }else{
+  closeDrawer();
+  closeControl();
+ }
+},{passive:true});
+
+document.getElementById("bar").addEventListener("click",()=>{
+ if(!document.getElementById("lock").classList.contains("hidden")){
+  document.getElementById("lock").classList.add("hidden");
+ }else{
+  closeDrawer();
+  closeControl();
+ }
+});
+</script>
 </body>
 </html>
