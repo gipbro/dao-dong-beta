@@ -8,9 +8,8 @@ jobs:
     steps:
       - name: Tạo project
         run: |
-          mkdir -p app/src/main/java/com/hc12/tap
+          mkdir -p app/src/main/java/com/hc12/launcher
           mkdir -p app/src/main/res/values
-          mkdir -p app/src/main/res/xml
 
           cat > settings.gradle.kts << 'EOF_SETTINGS'
           pluginManagement {
@@ -27,7 +26,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "Hc12tap"
+          rootProject.name = "Hc12Launcher"
           include(":app")
           EOF_SETTINGS
 
@@ -52,15 +51,21 @@ jobs:
           }
 
           android {
-              namespace = "com.hc12.tap"
+              namespace = "com.hc12.launcher"
               compileSdk = 34
 
               defaultConfig {
-                  applicationId = "com.hc12.tap"
+                  applicationId = "com.hc12.launcher"
                   minSdk = 30
                   targetSdk = 34
                   versionCode = 1
                   versionName = "1.0"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                  }
               }
 
               compileOptions {
@@ -77,899 +82,730 @@ jobs:
           }
           EOF_APP
 
-          cat > app/src/main/res/values/strings.xml << 'EOF_STRINGS'
+          cat > app/src/main/res/values/styles.xml << 'EOF_STYLES'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
-              <string name="mo_ta_truy_cap">Hc12tap dùng quyền này để thực hiện các thao tác như chụp màn hình, khoá màn hình, về màn hình chính khi bạn gõ vào mặt lưng điện thoại. Không đọc nội dung màn hình.</string>
+              <style name="Home" parent="android:Theme.DeviceDefault.NoActionBar">
+                  <item name="android:windowBackground">@android:color/black</item>
+                  <item name="android:windowNoTitle">true</item>
+                  <item name="android:windowActionBar">false</item>
+                  <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+              </style>
           </resources>
-          EOF_STRINGS
-
-          cat > app/src/main/res/xml/accessibility_tap.xml << 'EOF_ACC'
-          <?xml version="1.0" encoding="utf-8"?>
-          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-              android:accessibilityEventTypes="typeWindowStateChanged"
-              android:accessibilityFeedbackType="feedbackGeneric"
-              android:accessibilityFlags="flagDefault"
-              android:canRetrieveWindowContent="false"
-              android:notificationTimeout="100"
-              android:description="@string/mo_ta_truy_cap"/>
-          EOF_ACC
+          EOF_STYLES
 
           cat > app/src/main/AndroidManifest.xml << 'EOF_MANIFEST'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-              <uses-permission android:name="android.permission.VIBRATE"/>
-              <uses-permission android:name="android.permission.WAKE_LOCK"/>
-              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
               <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+              <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
 
               <application
-                  android:label="Hc12tap"
-                  android:icon="@android:drawable/ic_dialog_info">
+                  android:label="Hc12 Launcher"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:allowBackup="false"
+                  android:hardwareAccelerated="true">
 
                   <activity
-                      android:name=".MainActivity"
+                      android:name=".LauncherActivity"
                       android:exported="true"
-                      android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                      android:launchMode="singleTask"
+                      android:stateNotNeeded="true"
+                      android:resumeWhilePausing="true"
+                      android:screenOrientation="portrait"
+                      android:clearTaskOnLaunch="true"
+                      android:theme="@style/Home"
+                      android:windowSoftInputMode="adjustNothing"
+                      android:configChanges="orientation|screenSize|keyboardHidden|keyboard|uiMode">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.HOME"/>
+                          <category android:name="android.intent.category.DEFAULT"/>
+                      </intent-filter>
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
                   </activity>
 
-                  <service
-                      android:name=".BackTapService"
-                      android:exported="false"
-                      android:foregroundServiceType="specialUse">
-                      <property
-                          android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                          android:value="back_tap_sensor"/>
-                  </service>
-
-                  <service
-                      android:name=".BackTapAcc"
-                      android:exported="true"
-                      android:label="Hc12tap"
-                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-                      <intent-filter>
-                          <action android:name="android.accessibilityservice.AccessibilityService"/>
-                      </intent-filter>
-                      <meta-data
-                          android:name="android.accessibilityservice"
-                          android:resource="@xml/accessibility_tap"/>
-                  </service>
-
-                  <receiver
-                      android:name=".BootReceiver"
-                      android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.intent.action.BOOT_COMPLETED"/>
-                      </intent-filter>
-                  </receiver>
-
               </application>
           </manifest>
           EOF_MANIFEST
 
-          cat > app/src/main/java/com/hc12/tap/BackTap.kt << 'EOF_KOTLIN'
-          package com.hc12.tap
+          cat > app/src/main/java/com/hc12/launcher/Launcher.kt << 'EOF_KOTLIN'
+          package com.hc12.launcher
 
-          import android.accessibilityservice.AccessibilityService
+          import android.animation.Animator
+          import android.animation.AnimatorListenerAdapter
+          import android.animation.ValueAnimator
           import android.app.Activity
-          import android.app.AlertDialog
-          import android.app.Notification
-          import android.app.NotificationChannel
-          import android.app.NotificationManager
-          import android.app.Service
+          import android.app.ActivityOptions
+          import android.app.RoleManager
           import android.content.BroadcastReceiver
+          import android.content.ComponentName
           import android.content.Context
           import android.content.Intent
-          import android.content.res.ColorStateList
+          import android.content.IntentFilter
+          import android.content.pm.PackageManager
+          import android.graphics.Bitmap
+          import android.graphics.BitmapFactory
+          import android.graphics.BitmapShader
+          import android.graphics.Canvas
           import android.graphics.Color
-          import android.graphics.Typeface
-          import android.graphics.drawable.GradientDrawable
-          import android.hardware.Sensor
-          import android.hardware.SensorEvent
-          import android.hardware.SensorEventListener
-          import android.hardware.SensorManager
-          import android.hardware.camera2.CameraCharacteristics
-          import android.hardware.camera2.CameraManager
-          import android.media.AudioManager
+          import android.graphics.ColorMatrix
+          import android.graphics.ColorMatrixColorFilter
+          import android.graphics.ColorFilter
+          import android.graphics.LinearGradient
+          import android.graphics.Matrix
+          import android.graphics.Paint
+          import android.graphics.Path
+          import android.graphics.PixelFormat
+          import android.graphics.RadialGradient
+          import android.graphics.Rect
+          import android.graphics.RectF
+          import android.graphics.Shader
+          import android.graphics.drawable.AdaptiveIconDrawable
+          import android.graphics.drawable.Drawable
+          import android.media.ExifInterface
           import android.net.Uri
-          import android.os.Build
           import android.os.Bundle
           import android.os.Handler
-          import android.os.IBinder
           import android.os.Looper
-          import android.os.PowerManager
-          import android.os.SystemClock
-          import android.os.VibrationEffect
-          import android.os.Vibrator
+          import android.os.VelocityTracker
           import android.provider.MediaStore
           import android.provider.Settings
+          import android.text.Editable
+          import android.text.InputType
+          import android.text.TextUtils
+          import android.text.TextWatcher
+          import android.util.LruCache
           import android.view.Gravity
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.ViewConfiguration
           import android.view.ViewGroup
-          import android.view.accessibility.AccessibilityEvent
-          import android.widget.LinearLayout
-          import android.widget.ProgressBar
-          import android.widget.ScrollView
-          import android.widget.SeekBar
-          import android.widget.Switch
-          import android.widget.TextView
+          import android.view.WindowInsets
+          import android.view.WindowManager
+          import android.view.animation.DecelerateInterpolator
+          import android.view.animation.OvershootInterpolator
+          import android.view.inputmethod.EditorInfo
+          import android.view.inputmethod.InputMethodManager
+          import android.widget.EditText
+          import android.widget.FrameLayout
           import android.widget.Toast
           import androidx.core.content.ContextCompat
+          import java.io.File
+          import java.io.FileOutputStream
+          import java.text.Collator
+          import java.text.Normalizer
           import java.util.Locale
+          import java.util.concurrent.Executors
           import kotlin.math.abs
+          import kotlin.math.ceil
+          import kotlin.math.floor
           import kotlin.math.max
-          import kotlin.math.sqrt
+          import kotlin.math.min
+          import kotlin.math.round
 
           // =====================================================================
-          //  CẤU HÌNH LƯU TRỮ
+          //  CÀI ĐẶT LƯU TRỮ
           // =====================================================================
-          object CfgTap {
-              private fun p(c: Context) = c.getSharedPreferences("hc12tap", Context.MODE_PRIVATE)
-              fun bat(c: Context): Boolean = p(c).getBoolean("bat", false)
-              fun setBat(c: Context, v: Boolean) { p(c).edit().putBoolean("bat", v).apply() }
-              fun hai(c: Context): String = p(c).getString("hai", "torch") ?: "torch"
-              fun setHai(c: Context, v: String) { p(c).edit().putString("hai", v).apply() }
-              fun ba(c: Context): String = p(c).getString("ba", "shot") ?: "shot"
-              fun setBa(c: Context, v: String) { p(c).edit().putString("ba", v).apply() }
-              fun nhay(c: Context): Int = p(c).getInt("nhay", 60)
-              fun setNhay(c: Context, v: Int) { p(c).edit().putInt("nhay", v).apply() }
-              fun rung(c: Context): Boolean = p(c).getBoolean("rung", true)
-              fun setRung(c: Context, v: Boolean) { p(c).edit().putBoolean("rung", v).apply() }
-              fun tatMan(c: Context): Boolean = p(c).getBoolean("tatMan", false)
-              fun setTatMan(c: Context, v: Boolean) { p(c).edit().putBoolean("tatMan", v).apply() }
-          }
+          object Prefs {
+              private fun p(c: Context) = c.getSharedPreferences("hc12launcher", Context.MODE_PRIVATE)
 
-          fun tenApp(c: Context, pkg: String): String {
-              return try {
-                  c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString()
-              } catch (e: Exception) {
-                  pkg
+              fun kinh(c: Context): Int = p(c).getInt("kinh", 1)
+              fun setKinh(c: Context, v: Int) { p(c).edit().putInt("kinh", v).apply() }
+
+              fun dock(c: Context): List<String>? {
+                  val s = p(c).getString("dock", null) ?: return null
+                  return if (s.isEmpty()) emptyList() else s.split(",")
               }
+
+              fun setDock(c: Context, l: List<String>) {
+                  p(c).edit().putString("dock", l.joinToString(",")).apply()
+              }
+
+              fun daHoi(c: Context): Boolean = p(c).getBoolean("daHoi", false)
+              fun setDaHoi(c: Context) { p(c).edit().putBoolean("daHoi", true).apply() }
+          }
+
+          private val MN = Regex("\\p{Mn}+")
+
+          // Bỏ dấu tiếng Việt để tìm kiếm không cần gõ dấu
+          fun fold(s: String): String {
+              val n = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+              return MN.replace(n, "").replace('đ', 'd')
+          }
+
+          class App(val label: String, val pkg: String, val cn: ComponentName) {
+              val key: String = fold(label)
+              var shortText: String = ""
+              var shortW: Int = 0
+              var ck: String = ""
+              var cs: Int = 0
           }
 
           // =====================================================================
-          //  ĐÈN PIN
+          //  ICON: vẽ bo góc đồng nhất, nạp khi cần, bộ nhớ đệm giới hạn
           // =====================================================================
-          object Den {
-              var dangBat = false
+          object Icons {
+              private val cache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+                  override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+              }
+              private val io = Executors.newSingleThreadExecutor()
+              private val pending = HashSet<String>()
+              private val main = Handler(Looper.getMainLooper())
 
-              private fun idDen(cm: CameraManager): String? {
-                  for (id in cm.cameraIdList) {
-                      val ch = cm.getCameraCharacteristics(id)
-                      val coDen = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) ?: false
-                      val mat = ch.get(CameraCharacteristics.LENS_FACING)
-                      if (coDen && mat == CameraCharacteristics.LENS_FACING_BACK) return id
+              fun get(ctx: Context, a: App, size: Int, onReady: () -> Unit): Bitmap? {
+                  if (size <= 0) return null
+                  if (a.cs != size) {
+                      a.cs = size
+                      a.ck = a.cn.flattenToShortString() + "@" + size
+                  }
+                  val k = a.ck
+                  val b = cache.get(k)
+                  if (b != null) return b
+                  if (pending.add(k)) {
+                      val app = ctx.applicationContext
+                      val cn = a.cn
+                      io.execute {
+                          val bm = try {
+                              render(app, cn, size)
+                          } catch (e: Throwable) {
+                              hopRong(size)
+                          }
+                          main.post {
+                              pending.remove(k)
+                              cache.put(k, bm)
+                              onReady()
+                          }
+                      }
                   }
                   return null
               }
 
-              fun doi(c: Context) {
-                  try {
-                      val cm = c.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-                      val id = idDen(cm) ?: return
-                      cm.setTorchMode(id, !dangBat)
-                  } catch (e: Exception) {
+              private fun hopRong(s: Int): Bitmap {
+                  val bm = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+                  val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                  p.color = 0xFF48484A.toInt()
+                  val rr = s * 0.225f
+                  Canvas(bm).drawRoundRect(RectF(0f, 0f, s.toFloat(), s.toFloat()), rr, rr, p)
+                  return bm
+              }
+
+              private fun render(ctx: Context, cn: ComponentName, s: Int): Bitmap {
+                  val d = ctx.packageManager.getActivityIcon(cn)
+                  val src = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+                  val c = Canvas(src)
+                  if (d is AdaptiveIconDrawable) {
+                      val l = (s * 1.5f).toInt()
+                      val o = -(l - s) / 2
+                      c.drawColor(0xFF3A3A3C.toInt())
+                      val bg = d.background
+                      if (bg != null) {
+                          bg.setBounds(o, o, o + l, o + l)
+                          bg.draw(c)
+                      }
+                      val fg = d.foreground
+                      if (fg != null) {
+                          fg.setBounds(o, o, o + l, o + l)
+                          fg.draw(c)
+                      }
+                  } else {
+                      c.drawColor(0xFFF2F2F7.toInt())
+                      val pad = (s * 0.14f).toInt()
+                      d.setBounds(pad, pad, s - pad, s - pad)
+                      d.draw(c)
+                  }
+                  val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+                  val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                  p.shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                  val rr = s * 0.225f
+                  Canvas(out).drawRoundRect(RectF(0f, 0f, s.toFloat(), s.toFloat()), rr, rr, p)
+                  src.recycle()
+                  return out
+              }
+          }
+
+          // =====================================================================
+          //  LÀM MỜ (box blur 3 lần trên ảnh rất nhỏ nên gần như không tốn gì)
+          // =====================================================================
+          object Blur {
+              fun make(src: Bitmap, w: Int): Bitmap {
+                  val h = max(1, (w.toFloat() * src.height / src.width).toInt())
+                  val small = Bitmap.createScaledBitmap(src, w, h, true).copy(Bitmap.Config.ARGB_8888, true)
+                  val px = IntArray(w * h)
+                  small.getPixels(px, 0, w, 0, 0, w, h)
+                  repeat(3) {
+                      boxH(px, w, h, 3)
+                      boxV(px, w, h, 3)
+                  }
+                  small.setPixels(px, 0, w, 0, 0, w, h)
+                  return small
+              }
+
+              private fun boxH(p: IntArray, w: Int, h: Int, r: Int) {
+                  val div = 2 * r + 1
+                  val tmp = IntArray(w)
+                  for (y in 0 until h) {
+                      val off = y * w
+                      var sr = 0
+                      var sg = 0
+                      var sb = 0
+                      for (i in -r..r) {
+                          val c = p[off + min(max(i, 0), w - 1)]
+                          sr += (c shr 16) and 255
+                          sg += (c shr 8) and 255
+                          sb += c and 255
+                      }
+                      for (x in 0 until w) {
+                          tmp[x] = (0xFF shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                          val a = p[off + min(x + r + 1, w - 1)]
+                          val s = p[off + max(x - r, 0)]
+                          sr += ((a shr 16) and 255) - ((s shr 16) and 255)
+                          sg += ((a shr 8) and 255) - ((s shr 8) and 255)
+                          sb += (a and 255) - (s and 255)
+                      }
+                      System.arraycopy(tmp, 0, p, off, w)
+                  }
+              }
+
+              private fun boxV(p: IntArray, w: Int, h: Int, r: Int) {
+                  val div = 2 * r + 1
+                  val tmp = IntArray(h)
+                  for (x in 0 until w) {
+                      var sr = 0
+                      var sg = 0
+                      var sb = 0
+                      for (i in -r..r) {
+                          val c = p[min(max(i, 0), h - 1) * w + x]
+                          sr += (c shr 16) and 255
+                          sg += (c shr 8) and 255
+                          sb += c and 255
+                      }
+                      for (y in 0 until h) {
+                          tmp[y] = (0xFF shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                          val a = p[min(y + r + 1, h - 1) * w + x]
+                          val s = p[max(y - r, 0) * w + x]
+                          sr += ((a shr 16) and 255) - ((s shr 16) and 255)
+                          sg += ((a shr 8) and 255) - ((s shr 8) and 255)
+                          sb += (a and 255) - (s and 255)
+                      }
+                      for (y in 0 until h) p[y * w + x] = tmp[y]
                   }
               }
           }
 
           // =====================================================================
-          //  CÁC HÀNH ĐỘNG
+          //  KÍNH LỎNG: nền mờ từ hình nền + lớp sáng + vệt bóng + viền
           // =====================================================================
-          object Hanhdong {
-              val danhSach: List<Pair<String, String>> = listOf(
-                  Pair("none", "Không làm gì"),
-                  Pair("torch", "Bật/tắt đèn pin"),
-                  Pair("shot", "Chụp màn hình"),
-                  Pair("lock", "Khoá màn hình"),
-                  Pair("home", "Về màn hình chính"),
-                  Pair("recents", "Mở ứng dụng gần đây"),
-                  Pair("noti", "Kéo thanh thông báo xuống"),
-                  Pair("camera", "Mở camera"),
-                  Pair("ringer", "Chuyển chế độ chuông/rung"),
-                  Pair("volup", "Tăng âm lượng"),
-                  Pair("voldown", "Giảm âm lượng"),
-                  Pair("app", "Mở một ứng dụng...")
+          class Glass(ctx: Context) {
+              private val d = ctx.resources.displayMetrics.density
+              var wall: Bitmap? = null
+              var blur: Bitmap? = null
+              var level = 1
+
+              private val path = Path()
+              private val srcR = Rect()
+              private val dstI = Rect()
+              private val m = Matrix()
+              private val wallPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+              private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                  colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.5f) })
+              }
+              private val fill = Paint()
+              private val hi = Paint()
+              private val lo = Paint()
+              private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                  style = Paint.Style.STROKE
+                  strokeWidth = 1.1f * d
+              }
+              private val hiShader = LinearGradient(
+                  0f, 0f, 0f, 1f, Color.argb(120, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP
+              )
+              private val loShader = LinearGradient(
+                  0f, 0f, 0f, 1f, Color.argb(0, 255, 255, 255), Color.argb(55, 255, 255, 255), Shader.TileMode.CLAMP
               )
 
-              fun nhan(c: Context, key: String): String {
-                  if (key.startsWith("app:")) return "Mở " + tenApp(c, key.substring(4))
-                  for (p in danhSach) {
-                      if (p.first == key) return p.second
-                  }
-                  return "Không làm gì"
+              init {
+                  hi.shader = hiShader
+                  lo.shader = loShader
               }
 
-              fun chay(c: Context, key: String) {
-                  when {
-                      key == "none" -> {
+              fun setWall(w: Bitmap, b: Bitmap) {
+                  wall = w
+                  blur = b
+              }
+
+              fun drawWallpaper(c: Canvas, w: Int, h: Int) {
+                  val bm = wall ?: return
+                  dstI.set(0, 0, w, h)
+                  c.drawBitmap(bm, null, dstI, wallPaint)
+              }
+
+              fun draw(c: Canvas, r: RectF, rad: Float, sw: Int, sh: Int, ox: Float = 0f, oy: Float = 0f, extra: Int = 0) {
+                  path.reset()
+                  path.addRoundRect(r, rad, rad, Path.Direction.CW)
+                  val save = c.save()
+                  c.clipPath(path)
+                  val bl = blur
+                  if (bl != null && sw > 0 && sh > 0) {
+                      val l = ((r.left + ox) / sw * bl.width).toInt().coerceIn(0, bl.width - 1)
+                      val t = ((r.top + oy) / sh * bl.height).toInt().coerceIn(0, bl.height - 1)
+                      val rr = ceil((r.right + ox) / sw * bl.width).toInt().coerceIn(l + 1, bl.width)
+                      val bb = ceil((r.bottom + oy) / sh * bl.height).toInt().coerceIn(t + 1, bl.height)
+                      srcR.set(l, t, rr, bb)
+                      c.drawBitmap(bl, srcR, r, bmpPaint)
+                  }
+                  val dark: Int
+                  val white: Int
+                  when (level) {
+                      0 -> {
+                          dark = 18
+                          white = 30
                       }
-                      key == "torch" -> Den.doi(c)
-                      key == "camera" -> moIntent(c, Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
-                      key == "ringer" -> doiChuong(c)
-                      key == "volup" -> chinhAm(c, AudioManager.ADJUST_RAISE)
-                      key == "voldown" -> chinhAm(c, AudioManager.ADJUST_LOWER)
-                      key.startsWith("app:") -> {
-                          val i = c.packageManager.getLaunchIntentForPackage(key.substring(4))
-                          if (i != null) moIntent(c, i)
+                      1 -> {
+                          dark = 34
+                          white = 56
                       }
-                      else -> hoTro(c, key)
-                  }
-              }
-
-              private fun moIntent(c: Context, i: Intent) {
-                  i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                  try {
-                      c.startActivity(i)
-                  } catch (e: Exception) {
-                  }
-              }
-
-              private fun doiChuong(c: Context) {
-                  try {
-                      val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                      if (am.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
-                          am.ringerMode = AudioManager.RINGER_MODE_VIBRATE
-                          Toast.makeText(c, "Chế độ rung", Toast.LENGTH_SHORT).show()
-                      } else {
-                          am.ringerMode = AudioManager.RINGER_MODE_NORMAL
-                          Toast.makeText(c, "Chế độ chuông", Toast.LENGTH_SHORT).show()
+                      else -> {
+                          dark = 55
+                          white = 86
                       }
-                  } catch (e: Exception) {
                   }
-              }
+                  fill.color = Color.argb(dark, 0, 0, 0)
+                  c.drawRect(r, fill)
+                  fill.color = Color.argb(min(255, white + extra), 255, 255, 255)
+                  c.drawRect(r, fill)
 
-              private fun chinhAm(c: Context, huong: Int) {
-                  try {
-                      val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                      am.adjustStreamVolume(AudioManager.STREAM_MUSIC, huong, AudioManager.FLAG_SHOW_UI)
-                  } catch (e: Exception) {
-                  }
-              }
+                  val h = r.height()
+                  m.setScale(1f, h * 0.5f)
+                  m.postTranslate(0f, r.top)
+                  hiShader.setLocalMatrix(m)
+                  c.drawRect(r.left, r.top, r.right, r.top + h * 0.5f, hi)
 
-              private fun hoTro(c: Context, key: String) {
-                  val s = BackTapAcc.instance
-                  if (s == null) {
-                      Toast.makeText(c, "Hãy bật Hỗ trợ tiếp cận cho Hc12tap", Toast.LENGTH_SHORT).show()
-                      return
-                  }
-                  val g = when (key) {
-                      "shot" -> AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT
-                      "lock" -> AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN
-                      "home" -> AccessibilityService.GLOBAL_ACTION_HOME
-                      "recents" -> AccessibilityService.GLOBAL_ACTION_RECENTS
-                      "noti" -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
-                      else -> return
-                  }
-                  s.performGlobalAction(g)
+                  m.setScale(1f, h * 0.35f)
+                  m.postTranslate(0f, r.bottom - h * 0.35f)
+                  loShader.setLocalMatrix(m)
+                  c.drawRect(r.left, r.bottom - h * 0.35f, r.right, r.bottom, lo)
+                  c.restoreToCount(save)
+
+                  rim.color = Color.argb(130, 255, 255, 255)
+                  c.drawRoundRect(r, rad, rad, rim)
               }
           }
 
-          // =====================================================================
-          //  DỊCH VỤ NHẬN CÚ GÕ MẶT LƯNG
-          // =====================================================================
-          class BackTapService : Service(), SensorEventListener {
+          // Nền kính cho ô tìm kiếm (EditText thật để có bàn phím)
+          class GlassDrawable(
+              private val glass: Glass,
+              private val host: View,
+              private val rad: Float
+          ) : Drawable() {
+              private val r = RectF()
 
-              companion object {
-                  var instance: BackTapService? = null
-                  // (lực gõ, ngưỡng, thông báo). Thông báo = null nghĩa là chỉ cập nhật thanh đo
-                  var debug: ((Float, Float, String?) -> Unit)? = null
+              override fun draw(c: Canvas) {
+                  val root = host.rootView
+                  r.set(bounds)
+                  glass.draw(c, r, rad, root.width, root.height, host.left.toFloat(), host.top.toFloat(), 10)
               }
 
-              private lateinit var sm: SensorManager
-              private lateinit var cm: CameraManager
-              private val handler = Handler(Looper.getMainLooper())
-              private var wl: PowerManager.WakeLock? = null
-              private var torchCb: CameraManager.TorchCallback? = null
+              override fun setAlpha(alpha: Int) {}
 
-              private var khoiTao = false
-              private var gx = 0f
-              private var gy = 0f
-              private var gz = 0f
-              private var ema = 0f
-              private var thr = 3.3f
-              private var count = 0
-              private var lastSpike = 0L
-              private var khoaDen = 0L
-              private var lastBao = 0L
-              private var maxWin = 0f
+              override fun setColorFilter(colorFilter: ColorFilter?) {}
 
-              private val chot = Runnable {
-                  val c = count
-                  count = 0
-                  when (c) {
-                      2 -> kich(CfgTap.hai(this), "Gõ 2 lần")
-                      3 -> kich(CfgTap.ba(this), "Gõ 3 lần")
-                      else -> debug?.invoke(0f, thr, "Phát hiện $c cú gõ, cần 2 hoặc 3 cú liên tiếp")
-                  }
-              }
-
-              override fun onBind(intent: Intent?): IBinder? = null
-
-              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
-
-              override fun onCreate() {
-                  super.onCreate()
-                  instance = this
-                  startForeground(2, taoThongBao())
-
-                  sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
-                  cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-
-                  val cb = object : CameraManager.TorchCallback() {
-                      override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
-                          Den.dangBat = enabled
-                      }
-                  }
-                  torchCb = cb
-                  try {
-                      cm.registerTorchCallback(cb, handler)
-                  } catch (e: Exception) {
-                  }
-
-                  val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-                  if (acc == null) {
-                      Toast.makeText(this, "Máy không có cảm biến gia tốc", Toast.LENGTH_LONG).show()
-                      stopSelf()
-                      return
-                  }
-                  sm.registerListener(this, acc, 10000, handler)
-                  napCfg()
-              }
-
-              // Gọi lại khi đổi độ nhạy hoặc công tắc chạy khi tắt màn hình
-              fun napCfg() {
-                  thr = 7.0f - 6.2f * CfgTap.nhay(this) / 100f
-                  val can = CfgTap.tatMan(this)
-                  if (can && wl == null) {
-                      val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                      val w = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hc12tap:sensor")
-                      w.acquire()
-                      wl = w
-                  } else if (!can) {
-                      val w = wl
-                      if (w != null && w.isHeld) w.release()
-                      wl = null
-                  }
-              }
-
-              override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-
-              override fun onSensorChanged(e: SensorEvent) {
-                  if (e.sensor.type != Sensor.TYPE_ACCELEROMETER) return
-                  val x = e.values[0]
-                  val y = e.values[1]
-                  val z = e.values[2]
-                  if (!khoiTao) {
-                      gx = x
-                      gy = y
-                      gz = z
-                      khoiTao = true
-                      return
-                  }
-                  // Tách trọng lực ra, chỉ giữ lại phần gia tốc đột ngột
-                  gx = 0.92f * gx + 0.08f * x
-                  gy = 0.92f * gy + 0.08f * y
-                  gz = 0.92f * gz + 0.08f * z
-                  val lx = x - gx
-                  val ly = y - gy
-                  val lz = z - gz
-                  val mag = sqrt(lx * lx + ly * ly + lz * lz)
-                  ema = ema * 0.98f + mag * 0.02f
-
-                  val now = SystemClock.elapsedRealtime()
-
-                  val dbg = debug
-                  if (dbg != null) {
-                      if (mag > maxWin) maxWin = mag
-                      if (now - lastBao > 120L) {
-                          dbg.invoke(maxWin, thr, null)
-                          maxWin = 0f
-                          lastBao = now
-                      }
-                  }
-
-                  if (now < khoaDen) return
-
-                  val ngoaiTe = max(thr * 0.5f, 0.8f)
-                  if (mag > thr && abs(lz) > mag * 0.5f && ema < ngoaiTe && now - lastSpike > 90L) {
-                      lastSpike = now
-                      count++
-                      handler.removeCallbacks(chot)
-                      handler.postDelayed(chot, 360L)
-                      debug?.invoke(mag, thr, "Cú gõ thứ $count")
-                  }
-              }
-
-              private fun kich(key: String, ten: String) {
-                  khoaDen = SystemClock.elapsedRealtime() + 900L
-                  if (CfgTap.rung(this)) rungNhe()
-                  debug?.invoke(0f, thr, ten + " → " + Hanhdong.nhan(this, key))
-                  Hanhdong.chay(this, key)
-              }
-
-              @Suppress("DEPRECATION")
-              private fun rungNhe() {
-                  try {
-                      val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-                      v.vibrate(VibrationEffect.createOneShot(35L, VibrationEffect.DEFAULT_AMPLITUDE))
-                  } catch (e: Exception) {
-                  }
-              }
-
-              private fun taoThongBao(): Notification {
-                  val id = "hc12tap"
-                  getSystemService(NotificationManager::class.java).createNotificationChannel(
-                      NotificationChannel(id, "Hc12tap", NotificationManager.IMPORTANCE_MIN)
-                  )
-                  return Notification.Builder(this, id)
-                      .setSmallIcon(android.R.drawable.ic_dialog_info)
-                      .setContentTitle("Hc12tap đang chờ cú gõ mặt lưng")
-                      .build()
-              }
-
-              override fun onDestroy() {
-                  try {
-                      sm.unregisterListener(this)
-                  } catch (e: Exception) {
-                  }
-                  val cb = torchCb
-                  if (cb != null) {
-                      try {
-                          cm.unregisterTorchCallback(cb)
-                      } catch (e: Exception) {
-                      }
-                  }
-                  val w = wl
-                  if (w != null && w.isHeld) w.release()
-                  wl = null
-                  handler.removeCallbacksAndMessages(null)
-                  instance = null
-                  super.onDestroy()
-              }
+              @Suppress("OVERRIDE_DEPRECATION")
+              override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
           }
 
           // =====================================================================
-          //  HỖ TRỢ TIẾP CẬN (để chụp màn hình, khoá máy, về màn hình chính...)
+          //  MÀN HÌNH CHÍNH: một view duy nhất tự vẽ tất cả cho nhẹ và mượt
           // =====================================================================
-          class BackTapAcc : AccessibilityService() {
+          class HomeView(ctx: Context, private val act: LauncherActivity, private val glass: Glass) : View(ctx) {
 
-              companion object {
-                  var instance: BackTapAcc? = null
-              }
+              class Item(val label: String, val danger: Boolean, val go: () -> Unit)
 
-              override fun onServiceConnected() {
-                  instance = this
-              }
+              private val d = resources.displayMetrics.density
+              private fun dp(v: Float) = v * d
+              private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
 
-              override fun onUnbind(intent: Intent?): Boolean {
-                  instance = null
-                  return super.onUnbind(intent)
-              }
-
-              override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
-
-              override fun onInterrupt() {}
-          }
-
-          // =====================================================================
-          //  TỰ CHẠY LẠI SAU KHI KHỞI ĐỘNG MÁY
-          // =====================================================================
-          class BootReceiver : BroadcastReceiver() {
-              override fun onReceive(c: Context, i: Intent) {
-                  if (i.action == Intent.ACTION_BOOT_COMPLETED && CfgTap.bat(c)) {
-                      try {
-                          ContextCompat.startForegroundService(c, Intent(c, BackTapService::class.java))
-                      } catch (e: Exception) {
-                      }
+              var apps: List<App> = emptyList()
+                  set(v) {
+                      field = v
+                      relayout()
+                      recalcResults()
+                      invalidate()
                   }
-              }
-          }
 
-          // =====================================================================
-          //  MÀN HÌNH CHÍNH
-          // =====================================================================
-          class MainActivity : Activity() {
-
-              private val MP = ViewGroup.LayoutParams.MATCH_PARENT
-              private val WC = ViewGroup.LayoutParams.WRAP_CONTENT
-
-              private lateinit var tvTrangThai: TextView
-              private lateinit var tvQ1: TextView
-              private lateinit var tvQ2: TextView
-              private lateinit var tvHai: TextView
-              private lateinit var tvBa: TextView
-              private lateinit var tvDo: TextView
-              private lateinit var tvKetQua: TextView
-              private lateinit var thanhDo: ProgressBar
-              private lateinit var swBat: Switch
-              private var dangCapNhat = false
-
-              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-              private fun coHoTro(): Boolean {
-                  val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-                      ?: return false
-                  return s.contains("$packageName/")
-              }
-
-              private fun coVeDe() = Settings.canDrawOverlays(this)
-
-              private fun theKinh(): LinearLayout = LinearLayout(this).apply {
-                  orientation = LinearLayout.VERTICAL
-                  background = GradientDrawable().apply {
-                      setColor(Color.argb(0x22, 255, 255, 255))
-                      cornerRadius = dp(22).toFloat()
-                      setStroke(dp(1), Color.argb(0x44, 255, 255, 255))
+              var dock: List<App> = emptyList()
+                  set(v) {
+                      field = v
+                      invalidate()
                   }
-                  setPadding(dp(16), dp(14), dp(16), dp(16))
-                  layoutParams = LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(14) }
-              }
 
-              private fun chu(t: String, size: Float, mau: Int, dam: Boolean = false) = TextView(this).apply {
-                  text = t
-                  textSize = size
-                  setTextColor(mau)
-                  if (dam) setTypeface(null, Typeface.BOLD)
-              }
-
-              private fun nut(t: String, m1: String, m2: String, hd: () -> Unit) = TextView(this).apply {
-                  text = t
-                  setTextColor(Color.WHITE)
-                  textSize = 15f
-                  gravity = Gravity.CENTER
-                  setTypeface(null, Typeface.BOLD)
-                  setPadding(dp(16), dp(13), dp(16), dp(13))
-                  background = GradientDrawable(
-                      GradientDrawable.Orientation.LEFT_RIGHT,
-                      intArrayOf(Color.parseColor(m1), Color.parseColor(m2))
-                  ).apply { cornerRadius = dp(16).toFloat() }
-                  layoutParams = LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(12) }
-                  setOnClickListener { hd() }
-              }
-
-              private fun tintBat(s: Switch) {
-                  val st = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-                  s.thumbTintList = ColorStateList(st, intArrayOf(Color.WHITE, Color.parseColor("#C8C8D8")))
-                  s.trackTintList = ColorStateList(st, intArrayOf(Color.parseColor("#7C4DFF"), Color.parseColor("#55FFFFFF")))
-              }
-
-              private fun hangQuyen(tv: TextView, nutChu: String, hd: () -> Unit): LinearLayout {
-                  val h = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
-                      layoutParams = LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(10) }
+              var query: String? = null
+                  set(v) {
+                      field = v
+                      recalcResults()
+                      invalidate()
                   }
-                  tv.layoutParams = LinearLayout.LayoutParams(0, WC, 1f)
-                  val b = TextView(this).apply {
-                      text = nutChu
-                      setTextColor(Color.WHITE)
-                      textSize = 12f
-                      setTypeface(null, Typeface.BOLD)
-                      setPadding(dp(14), dp(7), dp(14), dp(7))
-                      background = GradientDrawable().apply {
-                          setColor(Color.parseColor("#7C4DFF"))
-                          cornerRadius = dp(14).toFloat()
-                      }
-                      setOnClickListener { hd() }
-                  }
-                  h.addView(tv)
-                  h.addView(b)
-                  return h
+
+              private var results: List<App> = emptyList()
+              private var topInset = 0
+              private var bottomInset = 0
+              private var cols = 4
+              private var rows = 5
+              private var cellW = 0f
+              private var cellH = 0f
+              private var iconS = 0f
+              private var side = 0f
+              private var gridTop = 0f
+              private var searchTop = 0f
+              private var dotsY = 0f
+              private var pages = 1
+              private var scroll = 0f
+              private val dockRect = RectF()
+              private var dockPad = 0f
+              private var dockSlot = 0f
+
+              // Cảm ứng
+              private var downX = 0f
+              private var downY = 0f
+              private var lastX = 0f
+              private var axis = 0
+              private var longFired = false
+              private var searchOpened = false
+              private var vt: VelocityTracker? = null
+              private var anim: ValueAnimator? = null
+              private var pressedApp: App? = null
+              private var pressedKind = 0
+              private val pressedRect = RectF()
+
+              // Menu
+              private var menu: List<Item>? = null
+              private var menuApp: App? = null
+              private var menuLabel = true
+              private val menuIcon = RectF()
+              private val panel = RectF()
+              private var menuRowH = 0f
+              private var menuT = 0f
+              private var menuAnim: ValueAnimator? = null
+
+              private val tmp = RectF()
+              private val iconPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+              private val phPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val sepPaint = Paint().apply { strokeWidth = 1f }
+              private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                  color = Color.WHITE
+                  textAlign = Paint.Align.CENTER
+                  textSize = 11.5f * d
+                  setShadowLayer(3f * d, 0f, 1f * d, Color.argb(130, 0, 0, 0))
+              }
+              private val itemPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                  textSize = 16f * d
+              }
+              private val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                  color = Color.argb(200, 255, 255, 255)
+                  textAlign = Paint.Align.CENTER
+                  textSize = 15f * d
+              }
+              private val iconReady: () -> Unit = { postInvalidateOnAnimation() }
+
+              private val longRun = Runnable {
+                  longFired = true
+                  onLong()
               }
 
-              private fun hangChon(tieuDe: String, tv: TextView, hd: () -> Unit): LinearLayout {
-                  val h = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
-                      setPadding(dp(14), dp(13), dp(14), dp(13))
-                      background = GradientDrawable().apply {
-                          setColor(Color.argb(0x22, 255, 255, 255))
-                          cornerRadius = dp(14).toFloat()
-                      }
-                      layoutParams = LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(10) }
-                      setOnClickListener { hd() }
-                  }
-                  val t = chu(tieuDe, 14f, Color.WHITE)
-                  t.layoutParams = LinearLayout.LayoutParams(0, WC, 1f)
-                  tv.layoutParams = LinearLayout.LayoutParams(0, WC, 1.4f)
-                  tv.gravity = Gravity.END
-                  h.addView(t)
-                  h.addView(tv)
-                  return h
+              fun setInsets(t: Int, b: Int) {
+                  topInset = t
+                  bottomInset = b
+                  relayout()
+                  invalidate()
               }
 
-              private fun hangCongTac(tieuDe: String, phu: String, bat: Boolean, hd: (Boolean) -> Unit): LinearLayout {
-                  val h = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
-                      layoutParams = LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(16) }
-                  }
-                  val cot = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      layoutParams = LinearLayout.LayoutParams(0, WC, 1f)
-                  }
-                  cot.addView(chu(tieuDe, 14f, Color.WHITE))
-                  cot.addView(chu(phu, 11f, Color.parseColor("#B8BCD8")))
-                  val sw = Switch(this)
-                  tintBat(sw)
-                  sw.isChecked = bat
-                  sw.setOnCheckedChangeListener { _, v -> hd(v) }
-                  h.addView(cot)
-                  h.addView(sw)
-                  return h
+              override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+                  super.onSizeChanged(w, h, ow, oh)
+                  relayout()
               }
 
-              private fun chonHanhDong(tieuDe: String, luu: (String) -> Unit) {
-                  val ds = Hanhdong.danhSach
-                  val nhan = ds.map { it.second }.toTypedArray()
-                  AlertDialog.Builder(this)
-                      .setTitle(tieuDe)
-                      .setItems(nhan) { _, which ->
-                          val k = ds[which].first
-                          if (k == "app") chonApp(luu) else luu(k)
-                      }
-                      .setNegativeButton("Đóng", null)
-                      .show()
+              private fun relayout() {
+                  val w = width.toFloat()
+                  val h = height.toFloat()
+                  if (w <= 0f || h <= 0f) return
+                  side = dp(10f)
+                  cols = 4
+                  cellW = (w - 2 * side) / cols
+                  iconS = min(cellW * 0.66f, dp(62f))
+                  cellH = iconS + dp(36f)
+                  val dockH = iconS + dp(26f)
+                  val dockBottom = h - bottomInset - dp(8f)
+                  dockRect.set(side + dp(4f), dockBottom - dockH, w - side - dp(4f), dockBottom)
+                  dockPad = dp(10f)
+                  dockSlot = (dockRect.width() - 2 * dockPad) / 4f
+                  dotsY = dockRect.top - dp(16f)
+                  gridTop = topInset + dp(14f)
+                  val gridBottom = dotsY - dp(14f)
+                  rows = max(1, ((gridBottom - gridTop) / cellH).toInt())
+                  searchTop = topInset + dp(72f)
+                  val per = cols * rows
+                  pages = max(1, ceil(apps.size.toFloat() / per).toInt())
+                  scroll = scroll.coerceIn(0f, (pages - 1) * w)
               }
 
-              private fun chonApp(luu: (String) -> Unit) {
-                  val pm = packageManager
-                  val i = Intent(Intent.ACTION_MAIN)
-                  i.addCategory(Intent.CATEGORY_LAUNCHER)
-                  val ds = pm.queryIntentActivities(i, 0)
-                      .map { Pair(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
-                      .filter { it.second != packageName }
-                      .sortedBy { it.first.lowercase() }
-                  if (ds.isEmpty()) {
-                      Toast.makeText(this, "Không tìm thấy ứng dụng nào", Toast.LENGTH_SHORT).show()
+              private fun recalcResults() {
+                  val q = query
+                  if (q == null) {
+                      results = emptyList()
                       return
                   }
-                  val nhan = ds.map { it.first }.toTypedArray()
-                  AlertDialog.Builder(this)
-                      .setTitle("Chọn ứng dụng")
-                      .setItems(nhan) { _, w -> luu("app:" + ds[w].second) }
-                      .setNegativeButton("Đóng", null)
-                      .show()
+                  val k = fold(q.trim())
+                  if (k.isEmpty()) {
+                      results = apps
+                      return
+                  }
+                  val starts = ArrayList<App>()
+                  val has = ArrayList<App>()
+                  for (a in apps) {
+                      if (a.key.startsWith(k)) starts.add(a) else if (a.key.contains(k)) has.add(a)
+                  }
+                  results = starts + has
               }
 
-              private fun datSwitch(v: Boolean) {
-                  dangCapNhat = true
-                  swBat.isChecked = v
-                  dangCapNhat = false
+              fun firstResult(): App? = results.firstOrNull()
+
+              private fun resultsCap(): Int {
+                  val r = max(1, ((height - bottomInset - searchTop) / cellH).toInt())
+                  return cols * r
               }
 
-              private fun batTat(bat: Boolean) {
-                  if (bat) {
-                      CfgTap.setBat(this, true)
-                      ContextCompat.startForegroundService(this, Intent(this, BackTapService::class.java))
-                      tvTrangThai.text = "Đang chờ cú gõ mặt lưng"
+              fun goPage(p: Int) {
+                  animateTo(p.coerceIn(0, pages - 1) * width.toFloat())
+              }
+
+              private fun animateTo(x: Float) {
+                  anim?.cancel()
+                  val from = scroll
+                  anim = ValueAnimator.ofFloat(from, x).apply {
+                      duration = 280
+                      interpolator = DecelerateInterpolator(2f)
+                      addUpdateListener {
+                          scroll = it.animatedValue as Float
+                          invalidate()
+                      }
+                      start()
+                  }
+              }
+
+              private fun snap(vx: Float) {
+                  val w = width.toFloat()
+                  if (w <= 0f) return
+                  val cur = scroll / w
+                  var target = if (vx < -dp(500f)) ceil(cur) else if (vx > dp(500f)) floor(cur) else round(cur)
+                  target = target.coerceIn(0f, (pages - 1).toFloat())
+                  animateTo(target * w)
+              }
+
+              // ---------- Vị trí ô ----------
+              private fun cellIcon(i: Int, offX: Float, top: Float, out: RectF) {
+                  val col = i % cols
+                  val row = i / cols
+                  val l = offX + side + col * cellW + (cellW - iconS) / 2f
+                  val t = top + row * cellH + dp(4f)
+                  out.set(l, t, l + iconS, t + iconS)
+              }
+
+              private fun dockIcon(i: Int, out: RectF) {
+                  val cx = dockRect.left + dockPad + dockSlot * i + dockSlot / 2f
+                  val cy = dockRect.centerY()
+                  out.set(cx - iconS / 2f, cy - iconS / 2f, cx + iconS / 2f, cy + iconS / 2f)
+              }
+
+              private fun inCell(r: RectF, x: Float, y: Float): Boolean {
+                  return x >= r.left - dp(4f) && x <= r.right + dp(4f) && y >= r.top - dp(4f) && y <= r.bottom + dp(20f)
+              }
+
+              private fun hit(x: Float, y: Float) {
+                  pressedApp = null
+                  pressedKind = 0
+                  if (query != null) {
+                      val n = min(results.size, resultsCap())
+                      for (i in 0 until n) {
+                          cellIcon(i, 0f, searchTop, tmp)
+                          if (inCell(tmp, x, y)) {
+                              pressedApp = results[i]
+                              pressedKind = 3
+                              pressedRect.set(tmp)
+                              return
+                          }
+                      }
+                      return
+                  }
+                  if (dockRect.contains(x, y)) {
+                      for (i in dock.indices) {
+                          dockIcon(i, tmp)
+                          if (inCell(tmp, x, y)) {
+                              pressedApp = dock[i]
+                              pressedKind = 2
+                              pressedRect.set(tmp)
+                              return
+                          }
+                      }
+                      return
+                  }
+                  val w = width.toFloat()
+                  if (abs(scroll - round(scroll / w) * w) > 2f) return
+                  val p = round(scroll / w).toInt()
+                  val per = cols * rows
+                  val start = p * per
+                  val end = min(apps.size, start + per)
+                  for (i in start until end) {
+                      cellIcon(i - start, p * w - scroll, gridTop, tmp)
+                      if (inCell(tmp, x, y)) {
+                          pressedApp = apps[i]
+                          pressedKind = 1
+                          pressedRect.set(tmp)
+                          return
+                      }
+                  }
+              }
+
+              // ---------- Vẽ ----------
+              private fun drawApp(c: Canvas, a: App, r: RectF, pressed: Boolean, label: Boolean) {
+                  val sc = if (pressed) 0.9f else 1f
+                  val save = c.save()
+                  if (sc != 1f) c.scale(sc, sc, r.centerX(), r.centerY())
+                  val bm = Icons.get(context, a, iconS.toInt(), iconReady)
+                  if (bm != null) {
+                      c.drawBitmap(bm, null, r, iconPaint)
                   } else {
-                      CfgTap.setBat(this, false)
-                      stopService(Intent(this, BackTapService::class.java))
-                      tvTrangThai.text = "Đang tắt"
+                      phPaint.color = Color.argb(50, 255, 255, 255)
+                      c.drawRoundRect(r, iconS * 0.225f, iconS * 0.225f, phPaint)
                   }
-              }
-
-              private fun capNhatDo(mag: Float, thr: Float, ghi: String?) {
-                  if (mag > 0f || ghi == null) {
-                      tvDo.text = String.format(Locale.US, "Lực gõ: %.1f   |   Ngưỡng: %.1f", mag, thr)
-                      thanhDo.progress = (mag / thr * 100f).toInt().coerceIn(0, 100)
-                  }
-                  if (ghi != null) tvKetQua.text = ghi
-              }
-
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  window.statusBarColor = Color.parseColor("#0F1226")
-                  window.navigationBarColor = Color.parseColor("#0B3A5B")
-
-                  if (Build.VERSION.SDK_INT >= 33) {
-                      requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
-                  }
-
-                  val xam = Color.parseColor("#B8BCD8")
-                  val xamToi = Color.parseColor("#8A8FB0")
-
-                  val khung = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(dp(18), dp(24), dp(18), dp(30))
-                  }
-
-                  // ----- Đầu trang -----
-                  khung.addView(chu("Hc12tap", 28f, Color.WHITE, true))
-                  khung.addView(chu("Gõ 2 hoặc 3 lần vào mặt lưng để làm việc bạn chọn", 13f, xam))
-
-                  // ----- Thẻ bật/tắt -----
-                  val c1 = theKinh()
-                  val hang1 = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
-                  }
-                  val cot1 = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      layoutParams = LinearLayout.LayoutParams(0, WC, 1f)
-                  }
-                  cot1.addView(chu("Bật chạm mặt lưng", 18f, Color.WHITE, true))
-                  tvTrangThai = chu("Đang tắt", 12f, xam)
-                  cot1.addView(tvTrangThai)
-                  swBat = Switch(this)
-                  tintBat(swBat)
-                  swBat.setOnCheckedChangeListener { _, bat -> if (!dangCapNhat) batTat(bat) }
-                  hang1.addView(cot1)
-                  hang1.addView(swBat)
-                  c1.addView(hang1)
-                  khung.addView(c1)
-
-                  // ----- Thẻ hành động -----
-                  val c2 = theKinh()
-                  c2.addView(chu("Hành động", 15f, Color.WHITE, true))
-                  c2.addView(chu("Chạm vào từng dòng để đổi", 11f, xam))
-
-                  tvHai = chu(Hanhdong.nhan(this, CfgTap.hai(this)), 13f, Color.parseColor("#9FB4FF"))
-                  tvBa = chu(Hanhdong.nhan(this, CfgTap.ba(this)), 13f, Color.parseColor("#9FB4FF"))
-                  c2.addView(hangChon("Gõ 2 lần", tvHai) {
-                      chonHanhDong("Gõ 2 lần sẽ...") { k ->
-                          CfgTap.setHai(this, k)
-                          tvHai.text = Hanhdong.nhan(this, k)
+                  if (label) {
+                      val maxW = cellW - dp(6f)
+                      if (a.shortW != maxW.toInt()) {
+                          a.shortText = TextUtils.ellipsize(a.label, labelPaint, maxW, TextUtils.TruncateAt.END).toString()
+                          a.shortW = maxW.toInt()
                       }
-                  })
-                  c2.addView(hangChon("Gõ 3 lần", tvBa) {
-                      chonHanhDong("Gõ 3 lần sẽ...") { k ->
-                          CfgTap.setBa(this, k)
-                          tvBa.text = Hanhdong.nhan(this, k)
-                      }
-                  })
-                  c2.addView(nut("Thử hành động gõ 2 lần", "#7C4DFF", "#00B0FF") {
-                      Hanhdong.chay(this, CfgTap.hai(this))
-                  })
-                  c2.addView(nut("Thử hành động gõ 3 lần", "#FF7A45", "#FF4D6D") {
-                      Hanhdong.chay(this, CfgTap.ba(this))
-                  })
-                  khung.addView(c2)
-
-                  // ----- Thẻ quyền -----
-                  val c3 = theKinh()
-                  c3.addView(chu("Quyền cần thiết", 15f, Color.WHITE, true))
-                  tvQ1 = chu("", 13f, Color.WHITE)
-                  tvQ2 = chu("", 13f, Color.WHITE)
-                  c3.addView(hangQuyen(tvQ1, "Cấp") {
-                      startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                  })
-                  c3.addView(hangQuyen(tvQ2, "Cấp") {
-                      startActivity(
-                          Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-                      )
-                  })
-                  c3.addView(
-                      chu(
-                          "Hỗ trợ tiếp cận: cần cho chụp màn hình, khoá màn hình, về màn hình chính. " +
-                                  "Hiển thị trên ứng dụng khác: cần cho mở camera và mở ứng dụng. " +
-                                  "Android 13 trở lên nếu không bật được Hỗ trợ tiếp cận: Cài đặt → Ứng dụng → Hc12tap → dấu ⋮ → Cho phép cài đặt bị hạn chế.",
-                          11f, xamToi
-                      ).apply { setPadding(0, dp(10), 0, 0) }
-                  )
-                  khung.addView(c3)
-
-                  // ----- Thẻ độ nhạy -----
-                  val c4 = theKinh()
-                  c4.addView(chu("Độ nhạy", 15f, Color.WHITE, true))
-                  c4.addView(
-                      chu(
-                          "Bật dịch vụ rồi gõ nhẹ vào lưng máy: thanh bên dưới đầy là tính 1 cú gõ. " +
-                                  "Cầm máy bình thường mà thanh nhảy thì giảm độ nhạy.",
-                          12f, xam
-                      ).apply { setPadding(0, dp(6), 0, 0) }
-                  )
-
-                  tvDo = chu("Lực gõ: 0.0   |   Ngưỡng: --", 13f, Color.WHITE)
-                  tvDo.setPadding(0, dp(12), 0, 0)
-                  c4.addView(tvDo)
-                  thanhDo = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                      max = 100
-                      progressTintList = ColorStateList.valueOf(Color.parseColor("#00C2A8"))
-                      layoutParams = LinearLayout.LayoutParams(MP, dp(10)).apply { topMargin = dp(8) }
+                      c.drawText(a.shortText, r.centerX(), r.bottom + dp(16f), labelPaint)
                   }
-                  c4.addView(thanhDo)
-                  tvKetQua = chu("Chưa có cú gõ nào", 12f, Color.parseColor("#9FB4FF"))
-                  tvKetQua.setPadding(0, dp(8), 0, 0)
-                  c4.addView(tvKetQua)
-
-                  val tvNhay = chu("Độ nhạy: ${CfgTap.nhay(this)}%", 12f, xam)
-                  tvNhay.setPadding(0, dp(14), 0, 0)
-                  c4.addView(tvNhay)
-                  val sb = SeekBar(this).apply {
-                      max = 100
-                      progress = CfgTap.nhay(this@MainActivity)
-                      progressTintList = ColorStateList.valueOf(Color.parseColor("#7C4DFF"))
-                      thumbTintList = ColorStateList.valueOf(Color.WHITE)
-                      layoutParams = LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(4) }
-                  }
-                  sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                      override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                          CfgTap.setNhay(this@MainActivity, p)
-                          tvNhay.text = "Độ nhạy: $p%  (cao hơn là gõ nhẹ cũng nhận)"
-                          BackTapService.instance?.napCfg()
-                      }
-
-                      override fun onStartTrackingTouch(s: SeekBar?) {}
-
-                      override fun onStopTrackingTouch(s: SeekBar?) {}
-                  })
-                  c4.addView(sb)
-
-                  c4.addView(hangCongTac("Rung nhẹ khi nhận cú gõ", "Để biết máy đã nhận", CfgTap.rung(this)) {
-                      CfgTap.setRung(this, it)
-                  })
-                  c4.addView(
-                      hangCongTac(
-                          "Chạy cả khi tắt màn hình",
-                          "Hao pin hơn, tuỳ máy mới chạy",
-                          CfgTap.tatMan(this)
-                      ) {
-                          CfgTap.setTatMan(this, it)
-                          BackTapService.instance?.napCfg()
-                      }
-                  )
-                  khung.addView(c4)
-
-                  khung.addView(
-                      chu(
-                          "Mẹo: máy Xiaomi, Oppo, Vivo, Realme cần bật Tự khởi động và tắt tối ưu pin cho Hc12tap, " +
-                                  "nếu không hệ thống sẽ tắt dịch vụ sau một lúc.",
-                          12f, xamToi
-                      ).apply { setPadding(dp(4), dp(16), dp(4), 0) }
-                  )
-
-                  val cuon = ScrollView(this).apply {
-                      background = GradientDrawable(
-                          GradientDrawable.Orientation.TL_BR,
-                          intArrayOf(Color.parseColor("#0F1226"), Color.parseColor("#2A1B4D"), Color.parseColor("#0B3A5B"))
-                      )
-                      isFillViewport = true
-                  }
-                  cuon.addView(khung)
-                  setContentView(cuon)
+                  c.restoreToCount(save)
               }
 
-              override fun onResume() {
-                  super.onResume()
-                  tvQ1.text = (if (coHoTro()) "✅" else "❌") + "  Hỗ trợ tiếp cận"
-                  tvQ2.text = (if (coVeDe()) "✅" else "❌") + "  Hiển thị trên ứng dụng khác"
-                  val chay = BackTapService.instance != null
-                  datSwitch(chay)
-                  tvTrangThai.text = if (chay) "Đang chờ cú gõ mặt lưng" else "Đang tắt"
-                  BackTapService.debug = { mag, thr, ghi -> capNhatDo(mag, thr, ghi) }
-              }
-
-              override fun onPause() {
-                  super.onPause()
-                  BackTapService.debug = null
-              }
-          }
-          EOF_KOTLIN
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.7
-
-      - name: Build APK
-        run: gradle assembleDebug --stacktrace
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Hc12tap-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+              override fun onDraw(c: Canvas) {
+                  val w = width
+                  val h = height
+                  glass.drawWallpaper(c, w, h)
+                  val searching = query != null
+                  if (searching) {
+                      c.drawColor(Color.argb(110, 0, 0, 0))
+                      drawResults(c)
+                  } else {
+                      drawPages(c)
+                      glass.draw(c, dockRect, dp(30f), w, h)
+                      for (i in dock.indices) {
+                          dockIcon(i, tmp)
+                          drawApp(c, dock[i], tmp, dock[i] === pressedApp && pressedKind == 2, false)
+                      }
+                  }
