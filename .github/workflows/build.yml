@@ -62,12 +62,6 @@ jobs:
                   versionName = "1.0"
               }
 
-              buildTypes {
-                  release {
-                      isMinifyEnabled = false
-                  }
-              }
-
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
                   targetCompatibility = JavaVersion.VERSION_17
@@ -141,21 +135,23 @@ jobs:
           import android.animation.ValueAnimator
           import android.app.Activity
           import android.app.ActivityOptions
+          import android.app.AlertDialog
           import android.app.RoleManager
           import android.content.BroadcastReceiver
           import android.content.ComponentName
           import android.content.Context
           import android.content.Intent
           import android.content.IntentFilter
+          import android.content.pm.ApplicationInfo
           import android.content.pm.PackageManager
           import android.graphics.Bitmap
           import android.graphics.BitmapFactory
           import android.graphics.BitmapShader
           import android.graphics.Canvas
           import android.graphics.Color
+          import android.graphics.ColorFilter
           import android.graphics.ColorMatrix
           import android.graphics.ColorMatrixColorFilter
-          import android.graphics.ColorFilter
           import android.graphics.LinearGradient
           import android.graphics.Matrix
           import android.graphics.Paint
@@ -172,7 +168,6 @@ jobs:
           import android.os.Bundle
           import android.os.Handler
           import android.os.Looper
-          import android.os.VelocityTracker
           import android.provider.MediaStore
           import android.provider.Settings
           import android.text.Editable
@@ -181,12 +176,13 @@ jobs:
           import android.text.TextWatcher
           import android.util.LruCache
           import android.view.Gravity
+          import android.view.HapticFeedbackConstants
           import android.view.MotionEvent
+          import android.view.VelocityTracker
           import android.view.View
           import android.view.ViewConfiguration
           import android.view.ViewGroup
           import android.view.WindowInsets
-          import android.view.WindowManager
           import android.view.animation.DecelerateInterpolator
           import android.view.animation.OvershootInterpolator
           import android.view.inputmethod.EditorInfo
@@ -247,7 +243,7 @@ jobs:
           }
 
           // =====================================================================
-          //  ICON: vẽ bo góc đồng nhất, nạp khi cần, bộ nhớ đệm giới hạn
+          //  BIỂU TƯỢNG: bo góc đồng nhất, chỉ nạp khi cần, bộ nhớ đệm giới hạn 8 MB
           // =====================================================================
           object Icons {
               private val cache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
@@ -398,7 +394,7 @@ jobs:
           }
 
           // =====================================================================
-          //  KÍNH LỎNG: nền mờ từ hình nền + lớp sáng + vệt bóng + viền
+          //  KÍNH LỎNG: nền mờ lấy từ hình nền + lớp sáng + vệt bóng + viền
           // =====================================================================
           class Glass(ctx: Context) {
               private val d = ctx.resources.displayMetrics.density
@@ -409,28 +405,24 @@ jobs:
               private val path = Path()
               private val srcR = Rect()
               private val dstI = Rect()
-              private val m = Matrix()
               private val wallPaint = Paint(Paint.FILTER_BITMAP_FLAG)
               private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
                   colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.5f) })
               }
               private val fill = Paint()
-              private val hi = Paint()
-              private val lo = Paint()
+              private val hi = Paint().apply {
+                  shader = LinearGradient(
+                      0f, 0f, 0f, 1f, Color.argb(120, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP
+                  )
+              }
+              private val lo = Paint().apply {
+                  shader = LinearGradient(
+                      0f, 0f, 0f, 1f, Color.argb(0, 255, 255, 255), Color.argb(55, 255, 255, 255), Shader.TileMode.CLAMP
+                  )
+              }
               private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                   style = Paint.Style.STROKE
                   strokeWidth = 1.1f * d
-              }
-              private val hiShader = LinearGradient(
-                  0f, 0f, 0f, 1f, Color.argb(120, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP
-              )
-              private val loShader = LinearGradient(
-                  0f, 0f, 0f, 1f, Color.argb(0, 255, 255, 255), Color.argb(55, 255, 255, 255), Shader.TileMode.CLAMP
-              )
-
-              init {
-                  hi.shader = hiShader
-                  lo.shader = loShader
               }
 
               fun setWall(w: Bitmap, b: Bitmap) {
@@ -480,15 +472,17 @@ jobs:
                   c.drawRect(r, fill)
 
                   val h = r.height()
-                  m.setScale(1f, h * 0.5f)
-                  m.postTranslate(0f, r.top)
-                  hiShader.setLocalMatrix(m)
-                  c.drawRect(r.left, r.top, r.right, r.top + h * 0.5f, hi)
+                  c.save()
+                  c.translate(0f, r.top)
+                  c.scale(1f, h * 0.5f)
+                  c.drawRect(r.left, 0f, r.right, 1f, hi)
+                  c.restore()
 
-                  m.setScale(1f, h * 0.35f)
-                  m.postTranslate(0f, r.bottom - h * 0.35f)
-                  loShader.setLocalMatrix(m)
-                  c.drawRect(r.left, r.bottom - h * 0.35f, r.right, r.bottom, lo)
+                  c.save()
+                  c.translate(0f, r.bottom - h * 0.35f)
+                  c.scale(1f, h * 0.35f)
+                  c.drawRect(r.left, 0f, r.right, 1f, lo)
+                  c.restore()
                   c.restoreToCount(save)
 
                   rim.color = Color.argb(130, 255, 255, 255)
@@ -575,6 +569,7 @@ jobs:
               private var axis = 0
               private var longFired = false
               private var searchOpened = false
+              private var ignoreUp = false
               private var vt: VelocityTracker? = null
               private var anim: ValueAnimator? = null
               private var pressedApp: App? = null
@@ -589,6 +584,7 @@ jobs:
               private val panel = RectF()
               private var menuRowH = 0f
               private var menuT = 0f
+              private var closing = false
               private var menuAnim: ValueAnimator? = null
 
               private val tmp = RectF()
@@ -679,6 +675,8 @@ jobs:
                   return cols * r
               }
 
+              fun currentPage(): Int = round(scroll / max(1f, width.toFloat())).toInt()
+
               fun goPage(p: Int) {
                   animateTo(p.coerceIn(0, pages - 1) * width.toFloat())
               }
@@ -716,7 +714,7 @@ jobs:
               }
 
               private fun dockIcon(i: Int, out: RectF) {
-                  val cx = dockRect.left + dockPad + dockSlot * i + dockSlot / 2f
+                  val cx = dockRect.centerX() - dock.size * dockSlot / 2f + dockSlot * i + dockSlot / 2f
                   val cy = dockRect.centerY()
                   out.set(cx - iconS / 2f, cy - iconS / 2f, cx + iconS / 2f, cy + iconS / 2f)
               }
@@ -793,12 +791,84 @@ jobs:
                   c.restoreToCount(save)
               }
 
+              private fun drawPages(c: Canvas) {
+                  val w = width.toFloat()
+                  val per = cols * rows
+                  val first = floor(scroll / w).toInt().coerceIn(0, pages - 1)
+                  val last = min(pages - 1, first + 1)
+                  for (p in first..last) {
+                      val offX = p * w - scroll
+                      if (offX > w || offX < -w) continue
+                      val start = p * per
+                      val end = min(apps.size, start + per)
+                      for (i in start until end) {
+                          cellIcon(i - start, offX, gridTop, tmp)
+                          drawApp(c, apps[i], tmp, apps[i] === pressedApp && pressedKind == 1, true)
+                      }
+                  }
+                  if (pages > 1) {
+                      val gap = dp(14f)
+                      val total = (pages - 1) * gap
+                      val cx0 = w / 2f - total / 2f
+                      val cur = scroll / w
+                      for (p in 0 until pages) {
+                          val a = (1f - min(1f, abs(cur - p))).coerceIn(0f, 1f)
+                          dotPaint.color = Color.argb((90 + 150 * a).toInt(), 255, 255, 255)
+                          c.drawCircle(cx0 + p * gap, dotsY, dp(3.2f), dotPaint)
+                      }
+                  }
+              }
+
+              private fun drawResults(c: Canvas) {
+                  val n = min(results.size, resultsCap())
+                  if (n == 0) {
+                      c.drawText("Không tìm thấy ứng dụng", width / 2f, searchTop + dp(60f), emptyPaint)
+                      return
+                  }
+                  for (i in 0 until n) {
+                      cellIcon(i, 0f, searchTop, tmp)
+                      drawApp(c, results[i], tmp, results[i] === pressedApp && pressedKind == 3, true)
+                  }
+              }
+
+              private fun drawMenu(c: Canvas) {
+                  val items = menu ?: return
+                  val t = menuT.coerceIn(0f, 1f)
+                  c.drawColor(Color.argb((100 * t).toInt(), 0, 0, 0))
+                  val a = menuApp
+                  if (a != null) {
+                      val sv = c.save()
+                      val sc = 1f + 0.1f * t
+                      c.scale(sc, sc, menuIcon.centerX(), menuIcon.centerY())
+                      drawApp(c, a, menuIcon, false, menuLabel)
+                      c.restoreToCount(sv)
+                  }
+                  val sv = c.saveLayerAlpha(
+                      panel.left - dp(20f), panel.top - dp(20f), panel.right + dp(20f), panel.bottom + dp(20f),
+                      (255 * t).toInt()
+                  )
+                  val s = 0.88f + 0.12f * t
+                  c.scale(s, s, panel.centerX(), if (panel.top > menuIcon.top) panel.top else panel.bottom)
+                  glass.draw(c, panel, dp(20f), width, height, 0f, 0f, 36)
+                  for (i in items.indices) {
+                      val item = items[i]
+                      itemPaint.color = if (item.danger) 0xFFFF6B6B.toInt() else Color.WHITE
+                      val cy = panel.top + menuRowH * i + menuRowH / 2f
+                      c.drawText(item.label, panel.left + dp(18f), cy - (itemPaint.descent() + itemPaint.ascent()) / 2f, itemPaint)
+                      if (i < items.size - 1) {
+                          sepPaint.color = Color.argb(60, 255, 255, 255)
+                          val yy = panel.top + menuRowH * (i + 1)
+                          c.drawLine(panel.left + dp(14f), yy, panel.right - dp(14f), yy, sepPaint)
+                      }
+                  }
+                  c.restoreToCount(sv)
+              }
+
               override fun onDraw(c: Canvas) {
                   val w = width
                   val h = height
                   glass.drawWallpaper(c, w, h)
-                  val searching = query != null
-                  if (searching) {
+                  if (query != null) {
                       c.drawColor(Color.argb(110, 0, 0, 0))
                       drawResults(c)
                   } else {
@@ -809,3 +879,675 @@ jobs:
                           drawApp(c, dock[i], tmp, dock[i] === pressedApp && pressedKind == 2, false)
                       }
                   }
+                  if (menu != null) drawMenu(c)
+              }
+
+              // ---------- Menu nhấn giữ ----------
+              fun menuOpen(): Boolean = menu != null && !closing
+
+              fun openMenu(a: App, r: RectF, label: Boolean, items: List<Item>) {
+                  menuAnim?.cancel()
+                  closing = false
+                  menu = items
+                  menuApp = a
+                  menuLabel = label
+                  menuIcon.set(r)
+                  menuRowH = dp(46f)
+                  val pw = dp(236f)
+                  val ph = menuRowH * items.size
+                  val x = (r.centerX() - pw / 2f).coerceIn(dp(12f), width - pw - dp(12f))
+                  var y = r.bottom + dp(26f)
+                  if (y + ph > height - bottomInset - dp(8f)) y = r.top - dp(12f) - ph
+                  panel.set(x, y, x + pw, y + ph)
+                  menuT = 0f
+                  menuAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+                      duration = 240
+                      interpolator = OvershootInterpolator(1.1f)
+                      addUpdateListener {
+                          menuT = it.animatedValue as Float
+                          invalidate()
+                      }
+                      start()
+                  }
+                  invalidate()
+              }
+
+              fun closeMenu() {
+                  if (menu == null || closing) return
+                  closing = true
+                  menuAnim?.cancel()
+                  menuAnim = ValueAnimator.ofFloat(menuT, 0f).apply {
+                      duration = 150
+                      addUpdateListener {
+                          menuT = it.animatedValue as Float
+                          invalidate()
+                      }
+                      addListener(object : AnimatorListenerAdapter() {
+                          override fun onAnimationEnd(animation: Animator) {
+                              if (closing) {
+                                  menu = null
+                                  menuApp = null
+                                  closing = false
+                                  invalidate()
+                              }
+                          }
+                      })
+                      start()
+                  }
+              }
+
+              private fun rowAt(x: Float, y: Float): Int {
+                  val m = menu ?: return -1
+                  if (!panel.contains(x, y)) return -1
+                  val i = ((y - panel.top) / menuRowH).toInt()
+                  return if (i in m.indices) i else -1
+              }
+
+              private fun onLong() {
+                  val a = pressedApp
+                  if (a != null) {
+                      ignoreUp = true
+                      val r = RectF(pressedRect)
+                      val label = pressedKind != 2
+                      pressedApp = null
+                      performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                      act.showAppMenu(a, r, label)
+                  } else if (query == null && axis == 0) {
+                      performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                      act.showSettings()
+                  }
+                  invalidate()
+              }
+
+              // ---------- Cảm ứng ----------
+              override fun onTouchEvent(ev: MotionEvent): Boolean {
+                  val m = menu
+                  if (m != null) {
+                      when (ev.actionMasked) {
+                          MotionEvent.ACTION_DOWN -> ignoreUp = false
+                          MotionEvent.ACTION_UP -> {
+                              if (!ignoreUp && !closing) {
+                                  val idx = rowAt(ev.x, ev.y)
+                                  if (idx >= 0) {
+                                      val item = m[idx]
+                                      closeMenu()
+                                      item.go()
+                                  } else {
+                                      closeMenu()
+                                  }
+                              }
+                              ignoreUp = false
+                          }
+                          MotionEvent.ACTION_CANCEL -> ignoreUp = false
+                      }
+                      return true
+                  }
+                  val q = query != null
+                  when (ev.actionMasked) {
+                      MotionEvent.ACTION_DOWN -> {
+                          anim?.cancel()
+                          downX = ev.x
+                          downY = ev.y
+                          lastX = ev.x
+                          axis = 0
+                          longFired = false
+                          searchOpened = false
+                          vt?.recycle()
+                          vt = VelocityTracker.obtain()
+                          vt?.addMovement(ev)
+                          hit(ev.x, ev.y)
+                          invalidate()
+                          postDelayed(longRun, ViewConfiguration.getLongPressTimeout().toLong())
+                          return true
+                      }
+                      MotionEvent.ACTION_MOVE -> {
+                          vt?.addMovement(ev)
+                          val dx = ev.x - downX
+                          val dy = ev.y - downY
+                          if (axis == 0 && (abs(dx) > slop || abs(dy) > slop)) {
+                              removeCallbacks(longRun)
+                              if (pressedApp != null) {
+                                  pressedApp = null
+                                  invalidate()
+                              }
+                              axis = if (abs(dx) > abs(dy)) 1 else 2
+                          }
+                          if (axis == 1 && !q) {
+                              scroll = (scroll - (ev.x - lastX)).coerceIn(-dp(40f), (pages - 1) * width + dp(40f))
+                              invalidate()
+                          }
+                          if (axis == 2 && !searchOpened) {
+                              if (!q && dy > dp(70f)) {
+                                  searchOpened = true
+                                  act.openSearch()
+                              } else if (q && dy < -dp(70f)) {
+                                  searchOpened = true
+                                  act.closeSearch()
+                              }
+                          }
+                          lastX = ev.x
+                          return true
+                      }
+                      MotionEvent.ACTION_UP -> {
+                          removeCallbacks(longRun)
+                          vt?.addMovement(ev)
+                          vt?.computeCurrentVelocity(1000)
+                          val vx = vt?.xVelocity ?: 0f
+                          vt?.recycle()
+                          vt = null
+                          if (!longFired) {
+                              if (axis == 1 && !q) {
+                                  snap(vx)
+                              } else if (axis == 0) {
+                                  val a = pressedApp
+                                  if (a != null) act.open(a, pressedRect) else if (q) act.closeSearch()
+                              }
+                          }
+                          pressedApp = null
+                          invalidate()
+                          return true
+                      }
+                      MotionEvent.ACTION_CANCEL -> {
+                          removeCallbacks(longRun)
+                          vt?.recycle()
+                          vt = null
+                          pressedApp = null
+                          if (axis == 1 && !q) snap(0f)
+                          invalidate()
+                          return true
+                      }
+                  }
+                  return true
+              }
+
+              override fun onDetachedFromWindow() {
+                  super.onDetachedFromWindow()
+                  anim?.cancel()
+                  menuAnim?.cancel()
+                  removeCallbacks(longRun)
+              }
+          }
+
+          // =====================================================================
+          //  ACTIVITY CHÍNH CỦA LAUNCHER
+          // =====================================================================
+          class LauncherActivity : Activity() {
+
+              private lateinit var glass: Glass
+              private lateinit var home: HomeView
+              private lateinit var search: EditText
+              private lateinit var root: FrameLayout
+              private var allApps: List<App> = emptyList()
+              private val main = Handler(Looper.getMainLooper())
+              private val io = Executors.newSingleThreadExecutor()
+              private var receiver: BroadcastReceiver? = null
+              private val reload = Runnable { loadApps() }
+
+              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+              private fun toast(s: String) {
+                  Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+              }
+
+              private fun wallFile() = File(filesDir, "wall.jpg")
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  window.setDecorFitsSystemWindows(false)
+                  window.statusBarColor = Color.TRANSPARENT
+                  window.navigationBarColor = Color.TRANSPARENT
+                  window.isNavigationBarContrastEnforced = false
+
+                  glass = Glass(this)
+                  glass.level = Prefs.kinh(this)
+                  home = HomeView(this, this, glass)
+
+                  search = EditText(this).apply {
+                      hint = "Tìm ứng dụng"
+                      setHintTextColor(0x99FFFFFF.toInt())
+                      setTextColor(Color.WHITE)
+                      textSize = 16f
+                      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                      imeOptions = EditorInfo.IME_ACTION_SEARCH
+                      setSingleLine(true)
+                      setPadding(dp(18), 0, dp(18), 0)
+                      gravity = Gravity.CENTER_VERTICAL
+                      visibility = View.GONE
+                  }
+                  search.background = GlassDrawable(glass, search, dp(23).toFloat())
+                  search.addTextChangedListener(object : TextWatcher {
+                      override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+
+                      override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+
+                      override fun afterTextChanged(s: Editable?) {
+                          if (search.visibility == View.VISIBLE) home.query = s?.toString() ?: ""
+                      }
+                  })
+                  search.setOnEditorActionListener { _, id, _ ->
+                      if (id == EditorInfo.IME_ACTION_SEARCH) {
+                          val a = home.firstResult()
+                          if (a != null) {
+                              val cx = root.width / 2f
+                              val cy = root.height / 2f
+                              open(a, RectF(cx - dp(20), cy - dp(20), cx + dp(20), cy + dp(20)))
+                          }
+                          true
+                      } else {
+                          false
+                      }
+                  }
+
+                  root = FrameLayout(this)
+                  root.addView(home, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                  root.addView(
+                      search,
+                      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply {
+                          leftMargin = dp(16)
+                          rightMargin = dp(16)
+                          topMargin = dp(50)
+                      }
+                  )
+                  root.setOnApplyWindowInsetsListener { _, insets ->
+                      val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                      home.setInsets(i.top, i.bottom)
+                      val lp = search.layoutParams as FrameLayout.LayoutParams
+                      lp.topMargin = i.top + dp(14)
+                      search.layoutParams = lp
+                      insets
+                  }
+                  setContentView(root)
+
+                  val f = IntentFilter().apply {
+                      addAction(Intent.ACTION_PACKAGE_ADDED)
+                      addAction(Intent.ACTION_PACKAGE_REMOVED)
+                      addAction(Intent.ACTION_PACKAGE_CHANGED)
+                      addDataScheme("package")
+                  }
+                  val r = object : BroadcastReceiver() {
+                      override fun onReceive(c: Context?, i: Intent?) {
+                          main.removeCallbacks(reload)
+                          main.postDelayed(reload, 500L)
+                      }
+                  }
+                  receiver = r
+                  ContextCompat.registerReceiver(this, r, f, ContextCompat.RECEIVER_NOT_EXPORTED)
+
+                  loadWall()
+                  loadApps()
+                  main.postDelayed({ chaoMung() }, 600L)
+              }
+
+              override fun onNewIntent(intent: Intent?) {
+                  super.onNewIntent(intent)
+                  if (home.menuOpen()) home.closeMenu()
+                  if (home.query != null) closeSearch()
+                  home.goPage(0)
+              }
+
+              @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+              override fun onBackPressed() {
+                  if (home.menuOpen()) {
+                      home.closeMenu()
+                      return
+                  }
+                  if (home.query != null) {
+                      closeSearch()
+                      return
+                  }
+                  if (home.currentPage() > 0) home.goPage(0)
+              }
+
+              override fun onDestroy() {
+                  main.removeCallbacksAndMessages(null)
+                  val r = receiver
+                  if (r != null) {
+                      try {
+                          unregisterReceiver(r)
+                      } catch (e: Exception) {
+                      }
+                  }
+                  super.onDestroy()
+              }
+
+              // ---------- Nạp danh sách ứng dụng ----------
+              private fun loadApps() {
+                  io.execute {
+                      val pm = packageManager
+                      val i = Intent(Intent.ACTION_MAIN)
+                      i.addCategory(Intent.CATEGORY_LAUNCHER)
+                      val col = Collator.getInstance(Locale("vi"))
+                      col.strength = Collator.PRIMARY
+                      val list = pm.queryIntentActivities(i, 0)
+                          .filter { it.activityInfo.packageName != packageName }
+                          .map {
+                              App(
+                                  it.loadLabel(pm).toString(),
+                                  it.activityInfo.packageName,
+                                  ComponentName(it.activityInfo.packageName, it.activityInfo.name)
+                              )
+                          }
+                          .sortedWith(Comparator { a, b -> col.compare(a.label, b.label) })
+                      main.post {
+                          allApps = list
+                          if (Prefs.dock(this) == null) Prefs.setDock(this, macDinhDock())
+                          home.apps = list
+                          home.dock = dockApps()
+                      }
+                  }
+              }
+
+              private fun macDinhDock(): List<String> {
+                  val pm = packageManager
+                  val out = ArrayList<String>()
+                  val intents = listOf(
+                      Intent(Intent.ACTION_DIAL),
+                      Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING),
+                      Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")),
+                      Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+                  )
+                  for (it in intents) {
+                      val ri = pm.resolveActivity(it, PackageManager.MATCH_DEFAULT_ONLY) ?: continue
+                      val p = ri.activityInfo.packageName
+                      if (p != "android" && p != packageName && !out.contains(p)) out.add(p)
+                  }
+                  return out
+              }
+
+              private fun dockApps(): List<App> {
+                  val pk = Prefs.dock(this) ?: return emptyList()
+                  return pk.mapNotNull { p -> allApps.firstOrNull { it.pkg == p } }.take(4)
+              }
+
+              // ---------- Hình nền ----------
+              private fun loadWall() {
+                  val dm = resources.displayMetrics
+                  val tw = min(dm.widthPixels, 720)
+                  val th = max(1, (tw.toFloat() * dm.heightPixels / dm.widthPixels).toInt())
+                  io.execute {
+                      var bm: Bitmap? = null
+                      val f = wallFile()
+                      if (f.exists()) {
+                          bm = try {
+                              decodeFit(f.absolutePath, tw, th)
+                          } catch (e: Throwable) {
+                              null
+                          }
+                      }
+                      val fin: Bitmap = bm ?: macDinhNen(max(2, tw / 2), max(2, th / 2))
+                      val bl = Blur.make(fin, 48)
+                      main.post {
+                          glass.setWall(fin, bl)
+                          home.invalidate()
+                      }
+                  }
+              }
+
+              private fun decodeFit(path: String, tw: Int, th: Int): Bitmap? {
+                  val o = BitmapFactory.Options()
+                  o.inJustDecodeBounds = true
+                  BitmapFactory.decodeFile(path, o)
+                  if (o.outWidth <= 0 || o.outHeight <= 0) return null
+                  var s = 1
+                  while (o.outWidth / (s * 2) >= tw && o.outHeight / (s * 2) >= th) s *= 2
+                  val o2 = BitmapFactory.Options()
+                  o2.inSampleSize = s
+                  o2.inPreferredConfig = Bitmap.Config.RGB_565
+                  var src = BitmapFactory.decodeFile(path, o2) ?: return null
+                  val ori = try {
+                      ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                  } catch (e: Exception) {
+                      ExifInterface.ORIENTATION_NORMAL
+                  }
+                  val deg = when (ori) {
+                      ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                      ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                      ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                      else -> 0f
+                  }
+                  if (deg != 0f) {
+                      val rm = Matrix()
+                      rm.postRotate(deg)
+                      val rot = Bitmap.createBitmap(src, 0, 0, src.width, src.height, rm, true)
+                      if (rot !== src) src.recycle()
+                      src = rot
+                  }
+                  val scale = max(tw.toFloat() / src.width, th.toFloat() / src.height)
+                  val out = Bitmap.createBitmap(tw, th, Bitmap.Config.RGB_565)
+                  val m = Matrix()
+                  m.postScale(scale, scale)
+                  m.postTranslate((tw - src.width * scale) / 2f, (th - src.height * scale) / 2f)
+                  Canvas(out).drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG))
+                  src.recycle()
+                  return out
+              }
+
+              private fun macDinhNen(w: Int, h: Int): Bitmap {
+                  val bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                  val c = Canvas(bm)
+                  val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                  val fw = w.toFloat()
+                  val fh = h.toFloat()
+                  p.shader = LinearGradient(
+                      0f, 0f, fw, fh,
+                      intArrayOf(0xFF1A1A5E.toInt(), 0xFF5B2A86.toInt(), 0xFFD84A7A.toInt()),
+                      floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+                  )
+                  c.drawRect(0f, 0f, fw, fh, p)
+                  p.shader = RadialGradient(fw * 0.2f, fh * 0.18f, fw * 0.7f, 0xAA3BC9FF.toInt(), 0x003BC9FF, Shader.TileMode.CLAMP)
+                  c.drawRect(0f, 0f, fw, fh, p)
+                  p.shader = RadialGradient(fw * 0.85f, fh * 0.7f, fw * 0.8f, 0x99FFB46B.toInt(), 0x00FFB46B, Shader.TileMode.CLAMP)
+                  c.drawRect(0f, 0f, fw, fh, p)
+                  return bm
+              }
+
+              private fun chonHinhNen() {
+                  val i = Intent(Intent.ACTION_GET_CONTENT)
+                  i.type = "image/*"
+                  i.addCategory(Intent.CATEGORY_OPENABLE)
+                  try {
+                      startActivityForResult(Intent.createChooser(i, "Chọn hình nền"), 1)
+                  } catch (e: Exception) {
+                      toast("Không mở được thư viện ảnh")
+                  }
+              }
+
+              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                  super.onActivityResult(requestCode, resultCode, data)
+                  if (requestCode == 1 && resultCode == RESULT_OK) {
+                      val uri = data?.data ?: return
+                      io.execute {
+                          try {
+                              contentResolver.openInputStream(uri)?.use { ins ->
+                                  FileOutputStream(wallFile()).use { out -> ins.copyTo(out) }
+                              }
+                              main.post { loadWall() }
+                          } catch (e: Exception) {
+                              main.post { toast("Không đọc được ảnh này") }
+                          }
+                      }
+                  }
+              }
+
+              // ---------- Tìm kiếm ----------
+              fun openSearch() {
+                  if (home.query != null) return
+                  home.query = ""
+                  search.setText("")
+                  search.alpha = 0f
+                  search.visibility = View.VISIBLE
+                  search.animate().alpha(1f).setDuration(160).start()
+                  search.post {
+                      search.requestFocus()
+                      val imm = getSystemService(InputMethodManager::class.java)
+                      imm.showSoftInput(search, InputMethodManager.SHOW_IMPLICIT)
+                  }
+              }
+
+              fun closeSearch() {
+                  if (home.query == null) return
+                  val imm = getSystemService(InputMethodManager::class.java)
+                  imm.hideSoftInputFromWindow(search.windowToken, 0)
+                  search.clearFocus()
+                  search.setText("")
+                  home.query = null
+                  search.animate().alpha(0f).setDuration(120).withEndAction {
+                      if (home.query == null) search.visibility = View.GONE
+                  }.start()
+              }
+
+              // ---------- Mở ứng dụng với hiệu ứng phóng to từ biểu tượng ----------
+              fun open(a: App, r: RectF) {
+                  val i = Intent(Intent.ACTION_MAIN)
+                  i.addCategory(Intent.CATEGORY_LAUNCHER)
+                  i.component = a.cn
+                  i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                  try {
+                      val o = ActivityOptions.makeScaleUpAnimation(
+                          home, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt()
+                      )
+                      startActivity(i, o.toBundle())
+                  } catch (e: Exception) {
+                      toast("Không mở được ứng dụng này")
+                  }
+                  if (home.query != null) closeSearch()
+              }
+
+              // ---------- Menu của biểu tượng ----------
+              fun showAppMenu(a: App, r: RectF, label: Boolean) {
+                  val inDock = (Prefs.dock(this) ?: emptyList()).contains(a.pkg)
+                  val items = ArrayList<HomeView.Item>()
+                  items.add(HomeView.Item(if (inDock) "Bỏ khỏi Dock" else "Thêm vào Dock", false) { toggleDock(a) })
+                  items.add(HomeView.Item("Thông tin ứng dụng", false) { thongTin(a) })
+                  if (!heThong(a)) items.add(HomeView.Item("Gỡ cài đặt", true) { goCaiDat(a) })
+                  home.openMenu(a, r, label, items)
+              }
+
+              private fun heThong(a: App): Boolean {
+                  return try {
+                      (packageManager.getApplicationInfo(a.pkg, 0).flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                  } catch (e: Exception) {
+                      false
+                  }
+              }
+
+              private fun toggleDock(a: App) {
+                  val cur = ArrayList<String>(Prefs.dock(this) ?: emptyList())
+                  if (cur.contains(a.pkg)) {
+                      cur.remove(a.pkg)
+                  } else {
+                      if (dockApps().size >= 4) {
+                          toast("Dock đã đầy, tối đa 4 ứng dụng")
+                          return
+                      }
+                      cur.add(a.pkg)
+                  }
+                  Prefs.setDock(this, cur)
+                  home.dock = dockApps()
+              }
+
+              private fun thongTin(a: App) {
+                  try {
+                      startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.pkg)))
+                  } catch (e: Exception) {
+                      toast("Không mở được thông tin ứng dụng")
+                  }
+              }
+
+              private fun goCaiDat(a: App) {
+                  try {
+                      startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.pkg)))
+                  } catch (e: Exception) {
+                      toast("Không gỡ được ứng dụng này")
+                  }
+              }
+
+              // ---------- Cài đặt (nhấn giữ chỗ trống) ----------
+              fun showSettings() {
+                  val ten = arrayOf("Đổi hình nền", "Độ kính lỏng", "Khôi phục hình nền mặc định", "Đặt làm màn hình chính mặc định")
+                  AlertDialog.Builder(this)
+                      .setTitle("Hc12 Launcher")
+                      .setItems(ten) { _, w ->
+                          when (w) {
+                              0 -> chonHinhNen()
+                              1 -> chonKinh()
+                              2 -> {
+                                  wallFile().delete()
+                                  loadWall()
+                                  toast("Đã khôi phục hình nền mặc định")
+                              }
+                              3 -> datMacDinh()
+                          }
+                      }
+                      .setNegativeButton("Đóng", null)
+                      .show()
+              }
+
+              private fun chonKinh() {
+                  AlertDialog.Builder(this)
+                      .setTitle("Độ kính lỏng")
+                      .setSingleChoiceItems(arrayOf("Trong", "Vừa", "Đậm"), Prefs.kinh(this)) { dlg, w ->
+                          Prefs.setKinh(this, w)
+                          glass.level = w
+                          home.invalidate()
+                          dlg.dismiss()
+                      }
+                      .setNegativeButton("Đóng", null)
+                      .show()
+              }
+
+              private fun datMacDinh() {
+                  try {
+                      val rm = getSystemService(RoleManager::class.java)
+                      if (rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                          toast("Hc12 Launcher đang là màn hình chính mặc định")
+                          return
+                      }
+                      if (rm.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                          startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 7)
+                          return
+                      }
+                  } catch (e: Exception) {
+                  }
+                  try {
+                      startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+                  } catch (e: Exception) {
+                      toast("Hãy vào Cài đặt, chọn Ứng dụng mặc định, rồi chọn Ứng dụng màn hình chính")
+                  }
+              }
+
+              private fun chaoMung() {
+                  if (Prefs.daHoi(this)) return
+                  Prefs.setDaHoi(this)
+                  AlertDialog.Builder(this)
+                      .setTitle("Chào mừng đến với Hc12 Launcher")
+                      .setMessage(
+                          "• Vuốt ngang để chuyển trang\n" +
+                                  "• Vuốt xuống để tìm ứng dụng\n" +
+                                  "• Nhấn giữ biểu tượng để mở menu\n" +
+                                  "• Nhấn giữ chỗ trống để đổi hình nền và độ kính\n\n" +
+                                  "Bạn có muốn đặt làm màn hình chính mặc định không?"
+                      )
+                      .setPositiveButton("Đặt làm mặc định") { _, _ -> datMacDinh() }
+                      .setNegativeButton("Để sau", null)
+                      .show()
+              }
+          }
+          EOF_KOTLIN
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Build APK
+        run: gradle assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hc12Launcher-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
